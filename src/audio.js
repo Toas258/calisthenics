@@ -15,9 +15,14 @@ export function unlockAudio(ctx) {
   ensureRunning(ctx);
 }
 
-export function createAlarmSound(ctx) {
+/**
+ * Weckton mit langsam steigender Lautstärke. Mit `buffer` (Weckklang oder eigene Musik als
+ * AudioBuffer) läuft dieser in Schleife, sonst der eingebaute Pentatonik-Ton.
+ */
+export function createAlarmSound(ctx, buffer = null) {
   let master = null;
   let timer = null;
+  let src = null;
   let i = 0;
 
   function note(freq, at) {
@@ -41,6 +46,14 @@ export function createAlarmSound(ctx) {
       master.gain.setValueAtTime(0.001, ctx.currentTime);
       master.gain.exponentialRampToValueAtTime(0.6, ctx.currentTime + rampSec);
       master.connect(ctx.destination);
+      if (buffer) {
+        src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+        src.connect(master);
+        src.start(ctx.currentTime + 0.02);
+        return;
+      }
       const tick = () => {
         note(NOTES[i % NOTES.length], ctx.currentTime + 0.02);
         if (i % 4 === 0) note(NOTES[0] / 2, ctx.currentTime + 0.02);
@@ -52,6 +65,11 @@ export function createAlarmSound(ctx) {
     stop() {
       clearInterval(timer);
       timer = null;
+      if (src) {
+        const s = src;
+        try { s.stop(ctx.currentTime + 0.35); } catch { /* schon gestoppt */ }
+        src = null;
+      }
       if (master) {
         const m = master;
         m.gain.cancelScheduledValues(ctx.currentTime);
