@@ -1,5 +1,5 @@
 // Service Worker: macht die App offline nutzbar (Cache zuerst, Update im Hintergrund).
-const CACHE = 'calisthenics-v5';
+const CACHE = 'calisthenics-v6';
 // Die Gesichtserkennung (MediaPipe, ~12 MB) liegt in einem eigenen Cache: erst bei der ersten
 // Nutzung geladen, danach nie neu – die Dateien ändern sich nur mit einer neuen Versionsnummer.
 const VENDOR_CACHE = 'mediapipe-0.10.35';
@@ -7,6 +7,7 @@ const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/exercises.js', 'src/workout.js', 'src/progress.js', 'src/store.js',
   'src/motivation.js', 'src/goals.js', 'src/figures.js', 'src/repcounter.js', 'src/facecam.js',
+  'src/quests.js', 'src/programs.js', 'src/poster.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

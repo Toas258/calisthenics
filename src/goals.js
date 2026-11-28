@@ -105,6 +105,9 @@ export function xpTotal(state) {
   xp += 50 * Object.keys(state.achievements || {}).length;
   xp += 100 * (state.goals || []).filter((g) => g.doneAt).length;
   xp += 150 * Object.keys(state.months || {}).length;
+  // Tagesaufgaben 30, alle drei an einem Tag +50, Wochenaufgabe 100; fertiger Trainingsplan 400.
+  for (const ids of Object.values(state.quests || {})) for (const id of ids) xp += id === 'all' ? 50 : id.startsWith('w-') ? 100 : 30;
+  xp += 400 * (state.programsDone?.length || 0);
   return xp;
 }
 

@@ -1,10 +1,14 @@
 // Oberfläche: Heute, Übungen, Fortschritt, Einstellungen und das laufende Training.
 import { PATHS, WARMUP, STRETCH, NEEDS_NAMES, availablePaths, getPath, clampLevel, targetText, canCount } from './exercises.js';
-import { buildWorkout, estimateSec, FOCUS, DURATIONS } from './workout.js';
+import { buildWorkout, FOCUS, DURATIONS } from './workout.js';
 import {
   createStore, addSession, setLevel, deleteSession, defaultState, rateSession, addMaxTest,
   startChallenge, stopChallenge, markChallengeDay, syncAchievements, addGoal, removeGoal, syncGoals, syncMonth,
+  syncQuests, startProgram, stopProgram, markProgramDay,
 } from './store.js';
+import { dailyQuests, weeklyQuest, questProgress, QUEST_XP } from './quests.js';
+import { availablePrograms, programStatus, programWorkout } from './programs.js';
+import { quoteOfDay, tipOfDay, posterSvg, QUOTES } from './poster.js';
 import { GOAL_TEMPLATES, goalProgress, goalText, daysLeft, monthChallenge, xpTotal, levelInfo } from './goals.js';
 import { streak, weekCount, totals, weeklyVolume, heatmap, dayKey, pathHistory } from './progress.js';
 import { levelProgress, findRecords, ACHIEVEMENTS, weekStreak, CHALLENGES, challengeStatus, planAdjust, availableChallenges, challengeDoneToday } from './motivation.js';
@@ -124,7 +128,10 @@ function renderToday() {
     ? `<span aria-hidden="true">📅</span> <b>${ws.weeks}</b> ${ws.weeks === 1 ? 'Woche' : 'Wochen'} Ziel in Folge${ws.shields ? ` · <span title="Schutz: überbrückt eine verpasste Woche">${'🛡️'.repeat(ws.shields)}</span>` : ''}`
     : '';
 
+  renderMotivation(now);
   renderRank();
+  renderPlan(now);
+  renderQuests(now);
   renderGoals(now);
   renderMonth(now);
   renderChallenge(now);
@@ -133,14 +140,7 @@ function renderToday() {
   $('#focus').innerHTML = FOCUS.map((f) => `<button type="button" role="radio" aria-checked="${f.id === choice.focus}" data-f="${f.id}">${f.name}</button>`).join('');
 
   const w = currentWorkout();
-  $('#est').textContent = `ca. ${Math.max(1, Math.round(estimateSec(w) / 60))} min`;
-  const rows = w.blocks.map((b) => {
-    const p = getPath(b.pathId);
-    return `<li><span class="thumb">${fig(b.pathId, b.levelIdx, { at: 'b' })}</span><div class="grow"><div class="name">${esc(b.level.name)}</div><div class="sub">${esc(p.name)} · Stufe ${b.levelIdx + 1}</div></div><div class="tgt">${b.sets} × ${b.level.min}–${b.level.goal}${unit(b.level)}</div></li>`;
-  });
-  if (w.warmup) rows.unshift(`<li><span class="thumb icon" aria-hidden="true">🔥</span><div class="grow"><div class="name">Aufwärmen</div><div class="sub">${w.warmupSec / 20} kurze Bewegungen</div></div><div class="tgt">${w.warmupSec / 60} min</div></li>`);
-  if (hasCooldown(w.minutes)) rows.push(`<li><span class="thumb icon" aria-hidden="true">🧘</span><div class="grow"><div class="name">Dehnen</div><div class="sub">${STRETCH.length} ruhige Übungen</div></div><div class="tgt">2 min</div></li>`);
-  $('#preview').innerHTML = rows.join('');
+  $('#preview').innerHTML = previewRows(w);
   const adj = planAdjust(state.sessions);
   $('#adjust-note').textContent = adj.setDelta < 0 || adj.restDelta > 0 ? 'Etwas leichter, weil das letzte Training zu schwer war.'
     : adj.setDelta > 0 || adj.restDelta < 0 ? 'Etwas fordernder, weil es zuletzt zu leicht war.' : '';
@@ -153,11 +153,132 @@ function renderToday() {
   }
 }
 
+/** Vorschau-Liste eines Trainings (Aufwärmen, Übungen, Dehnen). */
+function previewRows(w) {
+  const circuit = w.style === 'circuit';
+  const rounds = circuit ? Math.max(...w.blocks.map((b) => b.sets)) : 0;
+  const rows = w.blocks.map((b) => {
+    const p = getPath(b.pathId);
+    return `<li><span class="thumb">${fig(b.pathId, b.levelIdx, { at: 'b' })}</span><div class="grow"><div class="name">${esc(b.level.name)}</div><div class="sub">${esc(p.name)} · Stufe ${b.levelIdx + 1}</div></div><div class="tgt">${circuit ? '' : `${b.sets} × `}${b.level.min}–${b.level.goal}${unit(b.level)}</div></li>`;
+  });
+  if (circuit) rows.unshift(`<li><span class="thumb icon" aria-hidden="true">🔄</span><div class="grow"><div class="name">Zirkel: ${rounds} Runden</div><div class="sub">Alle Übungen nacheinander, kurze Wechsel, Pause nach jeder Runde</div></div></li>`);
+  if (w.warmup) rows.unshift(`<li><span class="thumb icon" aria-hidden="true">🔥</span><div class="grow"><div class="name">Aufwärmen</div><div class="sub">${w.warmupSec / 20} kurze Bewegungen</div></div><div class="tgt">${w.warmupSec / 60} min</div></li>`);
+  if (hasCooldown(w.minutes)) rows.push(`<li><span class="thumb icon" aria-hidden="true">🧘</span><div class="grow"><div class="name">Dehnen</div><div class="sub">${STRETCH.length} ruhige Übungen</div></div><div class="tgt">2 min</div></li>`);
+  return rows.join('');
+}
+
+/* ---------- Motivation des Tages ---------- */
+let quoteShift = 0;
+function renderMotivation(now) {
+  const last = state.sessions[state.sessions.length - 1];
+  const away = last ? Math.floor((now - new Date(last.date)) / 86_400_000) : null;
+  const today = last && dayKey(last.date) === dayKey(now);
+  // Passende Überschrift je nach Lage: Neustart, Comeback, heute schon trainiert.
+  const label = away === null ? 'Dein Start' : today ? 'Heute geschafft' : away >= 4 ? 'Willkommen zurück' : 'Spruch des Tages';
+  const quote = away === null && !quoteShift ? 'Jeder Profi war mal Anfänger.'
+    : away >= 4 && !quoteShift ? 'Rückschläge sind Anlauf.' : quoteOfDay(now, quoteShift);
+  const seed = Math.floor(now.getTime() / 86_400_000) + quoteShift;
+  $('#motivation-card').innerHTML = posterSvg({ seed, quote, label })
+    + `<span class="tip"><span aria-hidden="true">💡</span> ${esc(tipOfDay(now, quoteShift))}</span>`;
+}
+$('#motivation-card').addEventListener('click', () => {
+  quoteShift = (quoteShift + 1) % QUOTES.length;
+  renderMotivation(new Date());
+});
+
+/* ---------- Trainingsplan ---------- */
+/** Plan-Steigerung und „Wie war's?“ zusammen: War es zu schwer, gibt es keinen Extra-Satz. */
+function mergeAdjust(plan, rating) {
+  if (!plan) return rating;
+  if (!rating) return plan;
+  return { setDelta: Math.max(-1, Math.min(1, (plan.setDelta || 0) + (rating.setDelta || 0))), restDelta: (plan.restDelta || 0) + (rating.restDelta || 0) };
+}
+
+function planWorkout(now) {
+  const ps = programStatus(state.program, now);
+  if (!ps) return null;
+  const pw = programWorkout(ps.program, ps);
+  const w = buildWorkout({
+    minutes: pw.minutes, focus: pw.focus, paths: availablePaths(state.settings), levels: state.levels,
+    day: state.sessions.length, adjust: mergeAdjust(pw.adjust, planAdjust(state.sessions)), only: pw.only, style: pw.style,
+  });
+  return { ps, pw, w };
+}
+
+function renderPlan(now) {
+  const card = $('#plan-card');
+  const pl = planWorkout(now);
+  if (!pl) {
+    const doneN = (state.programsDone || []).length;
+    card.innerHTML = `<div class="card-head"><h2>Trainingspläne</h2>${doneN ? `<span class="pill">${doneN} geschafft</span>` : ''}</div>
+      <p class="muted small">Ein fester Plan über mehrere Wochen: Die App sagt dir jeden Tag, was dran ist, und steigert langsam.</p>
+      <details class="plans"><summary>Pläne ansehen</summary><div class="ch-list">${availablePrograms(state.settings).map((p) => `<button type="button" class="ch-opt" data-prog="${p.id}"><span><b><span aria-hidden="true">${p.icon}</span> ${esc(p.name)}</b><small class="ch-desc">${esc(p.text)}</small></span><small>${p.weeks} Wo. · ${p.perWeek}×</small></button>`).join('')}</div></details>`;
+    return;
+  }
+  const { ps, pw, w } = pl;
+  const p = ps.program;
+  const note = pw.deload ? 'Letzte Woche: etwas leichter, damit dein Körper aufholt.' : '';
+  card.innerHTML = `<div class="card-head"><h2><span aria-hidden="true">${p.icon}</span> ${esc(p.name)}</h2><span class="pill">Woche ${ps.week}/${p.weeks}</span></div>
+    <div class="pbar"><i style="width:${Math.round(ps.pct * 100)}%"></i></div>
+    <p class="muted small">${ps.done} von ${ps.total} Trainings · ${ps.doneToday ? `Heute erledigt ✓ Nächstes Mal: <b>${esc(pw.name)}</b>` : `Heute dran: <b>${esc(pw.name)}</b> · ${pw.minutes} min${pw.style === 'circuit' ? ' · Zirkel' : ''}`}</p>
+    ${ps.doneToday ? '' : `<ol class="preview">${previewRows(w)}</ol>${note ? `<p class="muted small">${note}</p>` : ''}`}
+    <div class="row">${ps.doneToday ? '' : '<button type="button" class="btn primary" id="plan-go">Plan-Training starten</button>'}<button type="button" class="link danger" id="plan-stop">Plan beenden</button></div>`;
+}
+
+$('#plan-card').addEventListener('click', (e) => {
+  const opt = e.target.closest('[data-prog]');
+  if (opt) {
+    const p = availablePrograms(state.settings).find((x) => x.id === opt.dataset.prog);
+    ask(`Plan „${p.name}“ starten? ${p.weeks} Wochen, ${p.perWeek} Trainings pro Woche.`, { ok: 'Starten' }).then((yes) => {
+      if (!yes) return;
+      state = startProgram(state, p.id, new Date());
+      save();
+      renderToday();
+    });
+    return;
+  }
+  if (e.target.closest('#plan-go')) { startRun('normal', null, { program: true }); return; }
+  if (e.target.closest('#plan-stop')) {
+    ask('Plan wirklich beenden? Dein Fortschritt im Plan geht verloren (deine Trainings bleiben gespeichert).', { ok: 'Beenden', danger: true }).then((yes) => {
+      if (!yes) return;
+      state = stopProgram(state);
+      save();
+      renderToday();
+    });
+  }
+});
+
+/* ---------- Tagesaufgaben ---------- */
+function questRow(q, now) {
+  const pr = questProgress(state, q, now);
+  const v = Math.min(pr.value, pr.target);
+  return `<li class="quest${pr.done ? ' done' : ''}"><span class="q-icon" aria-hidden="true">${pr.done ? '✅' : q.icon}</span><div class="grow"><div class="q-top"><span>${esc(q.text)}</span><small>${pr.done ? 'geschafft' : `${v}/${pr.target}`}</small></div><div class="pbar small-bar"><i style="width:${Math.round((v / pr.target) * 100)}%"></i></div></div></li>`;
+}
+
+function renderQuests(now) {
+  const daily = dailyQuests(now, state.settings);
+  const weekly = weeklyQuest(now, state.settings);
+  const n = daily.filter((q) => questProgress(state, q, now).done).length;
+  $('#quests-card').innerHTML = `<div class="card-head"><h2>Tagesaufgaben</h2><span class="pill">${n}/3</span></div>
+    <ul class="quest-list">${daily.map((q) => questRow(q, now)).join('')}</ul>
+    <p class="muted small">+${QUEST_XP.daily} Punkte je Aufgabe, +${QUEST_XP.all} für alle drei. Morgen gibt es neue.</p>
+    ${weekly ? `<div class="q-week"><div class="label">Wochenaufgabe · +${QUEST_XP.weekly} Punkte</div><ul class="quest-list">${questRow(weekly, now)}</ul></div>` : ''}`;
+}
+
+/** Geschaffte Aufgaben gutschreiben. Gibt Zeilen für den Abschluss-Bildschirm zurück. */
+function creditQuests(now) {
+  const r = syncQuests(state, now);
+  state = r.state;
+  return r.fresh.map((q) => (q.id === 'all'
+    ? `<li class="ach-new"><span aria-hidden="true">🌟</span> <b>Alle Tagesaufgaben geschafft!</b> +${QUEST_XP.all} Punkte</li>`
+    : `<li class="ach-new"><span aria-hidden="true">${q.icon}</span> <b>${q.weekly ? 'Wochenaufgabe' : 'Aufgabe'} geschafft:</b> ${esc(q.text)}</li>`));
+}
+
 function renderRank() {
   const li = levelInfo(xpTotal(state));
   $('#rank-card').innerHTML = `<span class="rank-badge">${li.level}</span><div class="grow"><div class="rank-top"><b>Level ${li.level} · ${esc(li.rank)}</b><span class="muted small">${li.into}/${li.need} Punkte</span></div><div class="pbar small-bar"><i style="width:${Math.round(li.pct * 100)}%"></i></div></div>`;
 }
-$('#rank-card').addEventListener('click', () => toast('Punkte gibt es für jede Wiederholung, Haltezeit, Trainings, Challenges, Ziele und Erfolge.'));
+$('#rank-card').addEventListener('click', () => toast('Punkte gibt es für jede Wiederholung, Haltezeit, Trainings, Tagesaufgaben, Pläne, Challenges, Ziele und Erfolge.'));
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 function renderMonth(now) {
@@ -604,7 +725,7 @@ const RUN_KEY = 'calisthenics.run';
 function persistRun() {
   if (run.mode === 'maxtest') return;
   try {
-    localStorage.setItem(RUN_KEY, JSON.stringify({ startedAt: run.startedAt, planned: run.w.minutes, mode: run.mode, items: [...run.results.values()] }));
+    localStorage.setItem(RUN_KEY, JSON.stringify({ startedAt: run.startedAt, planned: run.w.minutes, mode: run.mode, program: !!run.program, items: [...run.results.values()] }));
   } catch { /* egal */ }
 }
 function clearPersistedRun() {
@@ -632,7 +753,9 @@ function recoverRun() {
     const isWorkout = s.challenge.kind === 'workout';
     if ((saved.mode === 'challenge' && !isWorkout && challengeDoneToday(state.sessions, s.challenge, when) >= s.target) || (saved.mode !== 'challenge' && isWorkout)) state = markChallengeDay(state, when);
   }
+  if (saved.program && saved.mode === 'normal' && state.program) state = markProgramDay(state, when);
   state = syncGoals(state, new Date()).state;
+  state = syncQuests(state, when).state;
   state = syncMonth(state, when).state; // falls das Training noch im Vormonat lag
   state = syncMonth(state, new Date()).state;
   state = syncAchievements(state, new Date()).state;
@@ -644,12 +767,20 @@ function buildSteps(w, mode) {
   const steps = [];
   run.warm = WARMUP.slice(0, Math.round(w.warmupSec / 20));
   run.warm.forEach((x, i) => steps.push({ kind: 'warm', i }));
-  w.blocks.forEach((b, bi) => {
-    for (let s = 1; s <= b.sets; s++) {
-      steps.push({ kind: 'set', bi, s });
-      const last = bi === w.blocks.length - 1 && s === b.sets;
-      if (!last) steps.push({ kind: 'rest', bi, s });
-    }
+  // Reihenfolge: Satz für Satz je Übung – oder im Zirkel Runde für Runde durch alle Übungen.
+  const seq = [];
+  if (w.style === 'circuit') {
+    const rounds = Math.max(...w.blocks.map((b) => b.sets));
+    for (let s = 1; s <= rounds; s++) w.blocks.forEach((b, bi) => { if (s <= b.sets) seq.push({ bi, s }); });
+  } else {
+    w.blocks.forEach((b, bi) => { for (let s = 1; s <= b.sets; s++) seq.push({ bi, s }); });
+  }
+  seq.forEach((x, k) => {
+    steps.push({ kind: 'set', ...x });
+    const nx = seq[k + 1];
+    if (!nx) return;
+    const sec = w.style === 'circuit' && nx.s !== x.s ? w.roundRest : w.blocks[x.bi].rest;
+    steps.push({ kind: 'rest', ...x, sec });
   });
   if (mode === 'normal' && hasCooldown(w.minutes)) STRETCH.forEach((x, i) => steps.push({ kind: 'cool', i }));
   return steps;
@@ -660,9 +791,9 @@ function lastBest(pathId, levelIdx) {
   return h.length ? h[h.length - 1].best : null;
 }
 
-function workoutFor(mode, pathId) {
+function workoutFor(mode, pathId, opts = {}) {
   if (mode === 'normal') {
-    const w = currentWorkout();
+    const w = (opts.program && planWorkout(new Date())?.w) || currentWorkout();
     // Die Vorschau-Objekte nicht verändern: jede Übung bekommt eine eigene Kopie.
     w.blocks = w.blocks.map((b) => ({ ...b }));
     return w;
@@ -680,13 +811,13 @@ function workoutFor(mode, pathId) {
   return { minutes: 3, warmup: false, warmupSec: 0, blocks: [{ pathId, levelIdx, level: p.levels[levelIdx], sets: 1, rest: 0 }] };
 }
 
-function startRun(mode = 'normal', pathId = null) {
+function startRun(mode = 'normal', pathId = null, opts = {}) {
   unlockAudio();
   unlockVoice();
   if (mode === 'challenge' && !state.challenge.active) return;
-  const w = workoutFor(mode, pathId);
+  const w = workoutFor(mode, pathId, opts);
   if (!w.blocks.length) { toast('Keine passenden Übungen gefunden.'); return; }
-  run = { mode, w, steps: [], i: -1, startedAt: Date.now(), results: new Map(), phaseEnd: 0, count: 0, holdStart: 0, said: -1 };
+  run = { mode, program: !!(opts.program && state.program), w, steps: [], i: -1, startedAt: Date.now(), results: new Map(), phaseEnd: 0, count: 0, holdStart: 0, said: -1 };
   $('#run').hidden = false;
   document.body.style.overflow = 'hidden';
   keepAwake();
@@ -736,11 +867,12 @@ function next() {
     const b = run.w.blocks[st.bi];
     const l = blockLevel(b);
     showPhase('set');
-    $('#run-pos').textContent = run.mode === 'maxtest' ? 'Max-Test' : run.mode === 'challenge' ? 'Challenge' : `Übung ${st.bi + 1}/${n}`;
+    $('#run-pos').textContent = run.mode === 'maxtest' ? 'Max-Test' : run.mode === 'challenge' ? 'Challenge' : run.w.style === 'circuit' ? `Runde ${st.s} · Übung ${st.bi + 1}/${n}` : `Übung ${st.bi + 1}/${n}`;
     renderSet();
     run.phaseEnd = 0;
     if (run.mode === 'maxtest') say(`Max-Test. ${l.name}. So viele wie möglich.`);
     else if (run.mode === 'challenge') say(`${l.name}. Noch ${Math.max(0, run.w.target - challengeTotal())}${l.type === 'hold' ? ' Sekunden' : ''}.`);
+    else if (run.w.style === 'circuit') say(`${l.name}. Ziel ${l.min} bis ${l.goal}${l.type === 'hold' ? ' Sekunden' : ''}.`);
     else say(`${st.s === 1 ? `${l.name}. ` : ''}Satz ${st.s} von ${b.sets}. Ziel ${l.min} bis ${l.goal}${l.type === 'hold' ? ' Sekunden' : ''}.`);
   } else {
     const b = run.w.blocks[st.bi];
@@ -750,8 +882,10 @@ function next() {
     $('#rest-next').textContent = run.mode === 'challenge'
       ? `Noch ${Math.max(0, run.w.target - challengeTotal())}${unit(blockLevel(nb))} bis zum Tagesziel`
       : `Als Nächstes: ${blockLevel(nb).name} · Satz ${nx.s}/${nb.sets}`;
-    run.phaseEnd = Date.now() + b.rest * 1000;
-    say(`Pause, ${b.rest} Sekunden.${nx.bi !== st.bi ? ` Als Nächstes ${blockLevel(nb).name}.` : ''}`);
+    const restSec = st.sec ?? b.rest;
+    if (run.w.style === 'circuit' && nx.s !== st.s) $('#rest-next').textContent = `Runde ${st.s} geschafft! Als Nächstes: ${blockLevel(nb).name}`;
+    run.phaseEnd = Date.now() + restSec * 1000;
+    say(`${run.w.style === 'circuit' && nx.s !== st.s ? `Runde ${st.s} geschafft. ` : ''}Pause, ${restSec} Sekunden.${nx.bi !== st.bi ? ` Als Nächstes ${blockLevel(nb).name}.` : ''}`);
   }
   run.said = -1;
   tick();
@@ -871,6 +1005,19 @@ $('#easier').addEventListener('click', () => changeLevel(-1));
 $('#harder').addEventListener('click', () => changeLevel(1));
 $('#skip-ex').addEventListener('click', () => {
   const bi = run.steps[run.i].bi;
+  if (run.w.style === 'circuit') {
+    // Zirkel: die Übung kommt in keiner späteren Runde mehr; Pausen neu setzen.
+    const rest = run.steps.slice(run.i + 1).filter((s) => s.kind !== 'rest' && !(s.kind === 'set' && s.bi === bi));
+    const tail = [];
+    rest.forEach((s, k) => {
+      tail.push(s);
+      const nx = rest[k + 1];
+      if (s.kind === 'set' && nx?.kind === 'set') tail.push({ kind: 'rest', bi: s.bi, s: s.s, sec: nx.s !== s.s ? run.w.roundRest : run.w.blocks[s.bi].rest });
+    });
+    run.steps = [...run.steps.slice(0, run.i + 1), ...tail];
+    next();
+    return;
+  }
   let j = run.i + 1;
   while (j < run.steps.length && !(run.steps[j].kind !== 'rest' && run.steps[j].bi !== bi)) j++;
   run.i = j - 1;
@@ -1012,6 +1159,7 @@ function finish() {
   $('#run-pos').textContent = 'Fertig';
   $('#run-bar').style.width = '100%';
   $('#rate-box').hidden = true;
+  $('#done-poster').innerHTML = '';
   if (!items.length) {
     $('#done-title').textContent = run.mode === 'maxtest' ? 'Max-Test abgebrochen' : 'Training beendet';
     $('#done-sum').textContent = 'Kein Satz eingetragen – es wurde nichts gespeichert.';
@@ -1061,6 +1209,21 @@ function finish() {
         lines.push(`<li class="down">Tagesziel noch nicht erreicht (${run.w.already + sumSets(items)} von ${run.w.target}). Starte heute einfach nochmal – es wird zusammengezählt.</li>`);
       }
     }
+    const planned = run.w.blocks.reduce((a, b) => a + b.sets, 0);
+    const doneSets = items.reduce((a, it) => a + it.sets.length, 0);
+    if (run.program && run.mode === 'normal' && state.program && doneSets * 2 < planned) {
+      lines.push('<li class="down">Für den Plan zählt ein Training ab der Hälfte der Sätze – heute noch nicht abgehakt.</li>');
+    }
+    if (run.program && run.mode === 'normal' && state.program && doneSets * 2 >= planned) {
+      const before = programStatus(state.program, startedAt);
+      if (before && !before.doneToday) {
+        state = markProgramDay(state, startedAt);
+        party = true;
+        lines.push(state.program
+          ? `<li class="up"><b>${esc(before.program.name)}:</b> Training ${before.done + 1} von ${before.total} geschafft</li>`
+          : `<li class="up"><b>Plan abgeschlossen!</b> ${esc(before.program.name)} – alle ${before.total} Trainings. +400 Punkte</li>`);
+      }
+    }
     if (run.mode === 'normal' && state.challenge.active) {
       const before = challengeStatus(state.challenge.active, startedAt);
       if (before.challenge.kind === 'workout' && !before.doneToday) {
@@ -1084,10 +1247,12 @@ function finish() {
     $('#rate-box').hidden = false;
     $$('#rate button').forEach((b) => b.setAttribute('aria-checked', 'false'));
     $('#rate-note').textContent = 'Danach richte ich das nächste Training aus.';
+    $('#done-poster').innerHTML = posterSvg({ seed: Math.floor(Math.random() * 1000), quote: QUOTES[Math.floor(Math.random() * QUOTES.length)], label: 'Stark gemacht' });
   }
   const goals = syncGoals(state, now);
   state = goals.state;
   for (const g of goals.fresh) { party = true; lines.push(`<li class="ach-new"><span aria-hidden="true">🎯</span> <b>Ziel erreicht:</b> ${esc(goalText(g))}</li>`); }
+  lines.push(...creditQuests(now));
   const month = syncMonth(state, now);
   state = month.state;
   if (month.fresh) { party = true; lines.push(`<li class="ach-new"><span aria-hidden="true">🏅</span> <b>${MONTHS[now.getMonth()]}-Challenge geschafft!</b></li>`); }
@@ -1114,7 +1279,11 @@ $('#rate').addEventListener('click', (e) => {
   if (!b || !run?.sessionId) return;
   const r = Number(b.dataset.r);
   state = rateSession(state, run.sessionId, r);
+  const rated = state.sessions.find((s) => s.id === run.sessionId);
+  const q = syncQuests(state, rated ? new Date(rated.date) : new Date());
+  state = q.state;
   save();
+  if (q.fresh.length) toast(q.fresh.some((x) => x.id === 'all') ? 'Alle Tagesaufgaben geschafft! 🌟' : `Aufgabe geschafft: ${q.fresh[0].text}`);
   $$('#rate button').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
   $('#rate-note').textContent = r === 1 ? 'Okay – nächstes Mal ein Satz weniger und mehr Pause.'
     : r === -1 ? 'Gut – nächstes Mal kürzere Pausen. Bleibt es zu leicht, kommt ein Satz dazu.' : 'Super, so bleibt es.';

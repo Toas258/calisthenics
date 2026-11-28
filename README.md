@@ -12,6 +12,17 @@ Eine private Trainings-App für Übungen mit dem eigenen Körpergewicht. Sie eig
    Die App stellt das Training passend zusammen und wechselt die Übungen von Mal zu Mal. Der Ring zeigt dein Wochenziel, die Flamme zeigt, wie viele Tage am Stück du trainiert hast. Darunter steht, wie viele Wochen in Folge du dein Wochenziel geschafft hast. Alle 4 geschafften Wochen bekommst du einen Schutz 🛡️, der eine verpasste Woche überbrückt.
 
    Außerdem auf „Heute“:
+   - **Motivation des Tages:** ein selbst gezeichnetes Bild mit Spruch und einem Trainings-Tipp. Tippen zeigt den nächsten. Nach einer längeren Pause heißt es „Willkommen zurück“. Nach jedem Training gibt es ein neues Bild.
+   - **Trainingspläne:** Programme über mehrere Wochen, die dir jeden Tag sagen, was dran ist:
+     - Einsteiger (4 Wochen)
+     - Push / Pull / Beine (6 Wochen)
+     - Oben / Unten (6 Wochen, 4× pro Woche)
+     - Erster Klimmzug (mit Stange)
+     - Starker Rumpf und Zirkel-Fit, beide im Zirkel: alle Übungen nacheinander, Pause nach jeder Runde
+     - Jeden Tag 5 Minuten
+
+     In der zweiten Hälfte kommt ein Satz dazu, die letzte Woche ist etwas leichter.
+   - **Tagesaufgaben:** Jeden Tag 3 neue kleine Aufgaben, etwa „30 Liegestütze“, „3 verschiedene Übungen“ oder „Ein Training bewerten“. Dazu kommt eine Wochenaufgabe. Jede geschaffte Aufgabe bringt Punkte.
    - **Level und Rang:** Für jede Wiederholung, Haltezeit, jedes Training, jede Challenge, jedes Ziel und jeden Erfolg gibt es Punkte. Vom Anfänger bis zur Legende.
    - **Deine Ziele:** Wähle eine Vorlage wie „Erster Klimmzug“, „50 Liegestütze am Stück“ oder „1.000 Kniebeugen sammeln“ oder leg ein eigenes Ziel an, auf Wunsch mit Frist. Ein Balken zeigt, wie nah du dran bist.
    - **Monats-Challenge:** Etwas mehr Trainings als im letzten Monat. Geschaffte Monate gibt es als Abzeichen.

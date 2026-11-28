@@ -45,16 +45,22 @@
         </div>
       </div>
 
+      <button type="button" class="card poster" id="motivation-card" aria-label="Motivation des Tages – tippen für den nächsten Spruch"></button>
+
       <button type="button" class="card rank-card" id="rank-card" aria-label="Dein Level"></button>
 
+      <div class="card" id="plan-card"></div>
+
       <div class="card">
-        <div class="card-head"><h2>Training starten</h2><span class="pill" id="est"></span></div>
+        <div class="card-head"><h2>Training starten</h2></div>
         <div class="chips" id="durations" role="radiogroup" aria-label="Dauer"></div>
         <div class="seg" id="focus" role="radiogroup" aria-label="Schwerpunkt"></div>
         <ol class="preview" id="preview"></ol>
         <p class="muted small" id="adjust-note"></p>
         <button id="start" class="btn primary block" type="button">Los geht's</button>
       </div>
+
+      <div class="card" id="quests-card"></div>
 
       <div class="card" id="goals-card"></div>
 
@@ -184,6 +190,7 @@
       <div class="done-mark" aria-hidden="true">✓</div>
       <h2 class="run-title" id="done-title">Stark gemacht!</h2>
       <p class="muted" id="done-sum"></p>
+      <div class="poster done-poster" id="done-poster" aria-hidden="true"></div>
       <ul class="changes" id="done-changes"></ul>
       <div id="rate-box" hidden>
         <p class="muted">Wie war's?</p>

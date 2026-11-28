@@ -3,6 +3,8 @@ import { getPath, clampLevel } from './exercises.js';
 import { evaluate, dayKey } from './progress.js';
 import { CHALLENGES, ACHIEVEMENTS, unlockedAchievements } from './motivation.js';
 import { validGoal, goalProgress, monthChallenge } from './goals.js';
+import { dailyQuests, weeklyQuest, questProgress, questDay, QUEST_IDS } from './quests.js';
+import { getProgram } from './programs.js';
 
 const KEY = 'calisthenics.v1';
 const IMPORT_ERROR = 'Datei ist keine gültige Calisthenics-Sicherung';
@@ -20,7 +22,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 export function defaultState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, levels: {}, sessions: [], maxTests: [], challenge: { active: null, completed: [] }, achievements: {}, goals: [], months: {} };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, levels: {}, sessions: [], maxTests: [], challenge: { active: null, completed: [] }, achievements: {}, goals: [], months: {}, quests: {}, program: null, programsDone: [] };
 }
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -122,6 +124,29 @@ function cleanMonths(raw) {
   return out;
 }
 
+function cleanQuests(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  // Nichts abschneiden: Die Punkte werden aus dieser Liste berechnet.
+  const keys = Object.keys(raw).filter(dayStr).sort();
+  for (const k of keys) {
+    if (!Array.isArray(raw[k])) continue;
+    const ids = [...new Set(raw[k].filter((id) => typeof id === 'string' && QUEST_IDS.has(id)))];
+    if (ids.length) out[k] = ids;
+  }
+  return out;
+}
+
+function cleanProgram(raw) {
+  if (!raw || typeof raw !== 'object' || !getProgram(raw.id) || !dayStr(raw.start) || !Array.isArray(raw.done)) return null;
+  return { id: raw.id, start: raw.start, done: [...new Set(raw.done.filter(dayStr))].sort() };
+}
+
+function cleanProgramsDone(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((p) => p && getProgram(p.id) && validDate(p.finishedAt)).map((p) => ({ id: p.id, finishedAt: p.finishedAt })).slice(-200);
+}
+
 function normalize(raw) {
   return {
     version: 1,
@@ -133,6 +158,8 @@ function normalize(raw) {
     achievements: cleanAchievements(raw.achievements),
     goals: cleanGoals(raw.goals),
     months: cleanMonths(raw.months),
+    quests: cleanQuests(raw.quests),
+    ...finishProgram(cleanProgram(raw.program), cleanProgramsDone(raw.programsDone)),
   };
 }
 
@@ -283,4 +310,62 @@ export function syncMonth(state, now) {
   const months = state.months || {};
   if (!m.finished || months[m.key]) return { state, fresh: false };
   return { state: { ...state, months: { ...months, [m.key]: now.toISOString() } }, fresh: true };
+}
+
+/* ---------- Tagesaufgaben ---------- */
+
+/** Geschaffte Aufgaben einmalig merken (für Punkte). fresh: gerade geschafft, inkl. {id:'all'} als Bonus. */
+export function syncQuests(state, now) {
+  const quests = { ...(state.quests || {}) };
+  const fresh = [];
+  const mark = (q) => {
+    const k = questDay(q, now);
+    const have = quests[k] || [];
+    if (have.includes(q.id)) return;
+    quests[k] = [...have, q.id];
+    fresh.push(q);
+  };
+  const daily = dailyQuests(now, state.settings);
+  const view = { ...state, quests };
+  // Höchstens 3 Tagesaufgaben pro Tag – auch wenn sich durch andere Ausrüstung die Auswahl ändert.
+  const isDaily = (id) => id !== 'all' && !id.startsWith('w-');
+  for (const q of daily) {
+    if ((quests[dayKey(now)] || []).filter(isDaily).length >= 3) break;
+    if (questProgress(view, q, now).done) mark(q);
+  }
+  if (daily.every((q) => (quests[questDay(q, now)] || []).includes(q.id))) mark({ id: 'all', text: 'Alle Tagesaufgaben' });
+  const w = weeklyQuest(now, state.settings);
+  if (w && questProgress(view, w, now).done) mark(w);
+  return fresh.length ? { state: { ...state, quests }, fresh } : { state, fresh };
+}
+
+/* ---------- Trainingspläne ---------- */
+
+function finishProgram(program, programsDone) {
+  const p = program && getProgram(program.id);
+  if (p && program.done.length >= p.weeks * p.perWeek) {
+    const last = program.done[program.done.length - 1];
+    return { program: null, programsDone: [...programsDone, { id: p.id, finishedAt: new Date(`${last}T12:00`).toISOString() }] };
+  }
+  return { program, programsDone };
+}
+
+export function startProgram(state, id, now) {
+  if (!getProgram(id)) return state;
+  return { ...state, program: { id, start: dayKey(now), done: [] } };
+}
+
+export function stopProgram(state) {
+  return { ...state, program: null };
+}
+
+/** Plan-Training von heute abhaken (einmal pro Tag). Nach dem letzten Tag ist der Plan geschafft. */
+export function markProgramDay(state, now) {
+  const pr = state.program;
+  if (!pr) return state;
+  const k = dayKey(now);
+  if (pr.done.includes(k)) return state;
+  const next = finishProgram({ ...pr, done: [...pr.done, k] }, state.programsDone || []);
+  if (!next.program) next.programsDone[next.programsDone.length - 1].finishedAt = now.toISOString();
+  return { ...state, ...next };
 }
