@@ -318,3 +318,62 @@ main { max-width: 560px; margin: 0 auto; padding: 4px 16px calc(var(--tabs-h) + 
 .ch-desc { color: var(--muted); font-size: 12.5px; white-space: normal !important; }
 .mbadges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .mbadge { background: var(--surface-2); border: 1px solid var(--accent-soft); border-radius: 999px; padding: 4px 10px; font-size: 13px; }
+
+/* ---------- Handy-tauglich ---------- */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+body { overscroll-behavior-y: none; }
+button, .tab, .chip, .path, label.btn { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button:not(:disabled):active, label.btn:active, .path:active, .ch-opt:active, .tpl:active { transform: scale(0.97); transition: transform 0.06s; }
+.btn, .chip, .path, .ch-opt, .tpl, .seg button, .stepper button { transition: transform 0.12s; }
+/* Mindestens 44 px zum Antippen (Apple-Richtlinie) */
+.seg button { min-height: 44px; }
+.link { min-height: 44px; display: inline-flex; align-items: center; }
+.del, .history .del, .goal .del { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }
+.mini-step button { width: 44px; height: 44px; }
+.stepper button { width: 72px; height: 72px; font-size: 34px; touch-action: none; }
+/* Kein Hineinzoomen in Eingabefelder auf dem iPhone (unter 16 px zoomt Safari) */
+.select, input, textarea, select { font-size: 16px; }
+.overlay .sheet { overscroll-behavior: contain; }
+.overlay { overscroll-behavior: contain; }
+
+/* Griff oben am Sheet: nach unten wischen schließt */
+.grab { width: 40px; height: 5px; border-radius: 3px; background: var(--surface-3); margin: -8px auto 12px; }
+.sheet { transition: transform 0.15s ease-out; }
+
+/* Rückfrage-Dialog */
+.ask { z-index: 70; }
+.ask .sheet { padding-top: 22px; display: grid; gap: 10px; }
+.ask-text { margin: 0 0 6px; font-size: 17px; line-height: 1.4; text-align: center; }
+.btn.danger { background: var(--bad); color: #fff; }
+.paste { width: 100%; min-height: 140px; resize: vertical; font-family: ui-monospace, Menlo, monospace; font-size: 16px !important; margin: 6px 0; }
+
+/* Training: Bedienung immer unten im Daumenbereich, Inhalt scrollt darüber */
+.run { display: flex; flex-direction: column; }
+.run-body { flex: 1 0 auto; }
+#phase-set .dock, #phase-rest .dock {
+  position: sticky; bottom: calc(-1 * (env(safe-area-inset-bottom) + 16px)); margin: 8px -16px calc(-1 * (env(safe-area-inset-bottom) + 20px));
+  padding: 14px 16px calc(env(safe-area-inset-bottom) + 16px);
+  background: linear-gradient(to bottom, rgba(11, 13, 16, 0) 0, var(--bg) 18px);
+}
+#phase-set .dock { margin-top: auto; }
+#phase-set .stepper { margin: 0 0 2px; }
+#phase-set .row.center-row { justify-content: space-between; gap: 0; }
+#phase-rest .dock { margin-top: auto; justify-content: center; }
+#phase-rest .dock .btn { flex: 1; max-width: 200px; }
+/* Kleine Handys (iPhone SE, Mini): Figur und Zahlen kompakter */
+@media (max-height: 740px) {
+  .run-body { padding-top: 14px; }
+  .run-title { font-size: 24px; margin-bottom: 4px; }
+  .run-fig .fig { max-height: 96px; }
+  .big { font-size: 64px; margin: 4px 0; }
+  .stepper output { font-size: 54px; }
+  .cues { margin-bottom: 6px; }
+  #set-how { margin: 4px 0 6px; font-size: 15px; }
+}
+@media (max-width: 360px) {
+  .stepper { gap: 14px; }
+  .chips b { font-size: 18px; }
+  .seg button { font-size: 12px; }
+}
+.run > .run-top, .run > .run-bar, .run > .run-body { width: 100%; }
+@media (max-width: 360px) { .chip small { font-size: 11px; white-space: nowrap; } .rank-top { flex-wrap: wrap; row-gap: 0; } }

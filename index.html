@@ -149,6 +149,7 @@
       <p class="muted" id="set-how"></p>
       <ul class="cues" id="set-cues"></ul>
       <div class="target" id="set-target"></div>
+      <div class="dock">
       <div class="hold" id="hold-box" hidden>
         <div class="big" id="hold-time">0 s</div>
         <button id="hold-btn" class="btn primary" type="button">Start</button>
@@ -166,13 +167,14 @@
         <button id="skip-ex" class="link" type="button">Übung überspringen</button>
         <button id="harder" class="link" type="button">Schwerer</button>
       </div>
+      </div>
     </div>
 
     <div class="run-body" id="phase-rest" hidden>
       <div class="label">Pause</div>
       <div class="big" id="rest-left"></div>
       <p class="muted" id="rest-next"></p>
-      <div class="row center-row">
+      <div class="row center-row dock">
         <button id="rest-more" class="btn ghost" type="button">+15 s</button>
         <button id="rest-skip" class="btn primary" type="button">Weiter</button>
       </div>
@@ -237,6 +239,26 @@
     </div>
   </div>
 
+  <!-- SICHERUNG ALS TEXT -->
+  <div id="paste-sheet" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="paste-title">
+    <div class="sheet">
+      <div class="card-head"><h2 id="paste-title">Sicherung einfügen</h2><button id="paste-close" class="link" type="button">Abbrechen</button></div>
+      <p class="muted small">Füge hier den kopierten Sicherungs-Text ein. Deine jetzigen Daten werden dabei ersetzt.</p>
+      <textarea id="paste-text" class="select paste" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="{ &quot;version&quot;: 1, … }"></textarea>
+      <p class="error" id="paste-error"></p>
+      <button id="paste-ok" class="btn primary block" type="button">Laden</button>
+    </div>
+  </div>
+
+  <!-- RÜCKFRAGE -->
+  <div id="ask" class="overlay ask" hidden role="alertdialog" aria-modal="true" aria-labelledby="ask-text">
+    <div class="sheet">
+      <p id="ask-text" class="ask-text"></p>
+      <button id="ask-ok" class="btn primary block" type="button">OK</button>
+      <button id="ask-cancel" class="btn ghost block" type="button">Abbrechen</button>
+    </div>
+  </div>
+
   <!-- EINSTELLUNGEN -->
   <div id="settings" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="set-title">
     <div class="sheet">
@@ -269,6 +291,10 @@
           <button id="export" class="btn ghost" type="button">Exportieren</button>
           <label class="btn ghost" for="import-file">Importieren</label>
           <input id="import-file" type="file" accept="application/json,.json" hidden>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="copy-backup" class="btn ghost" type="button">Als Text kopieren</button>
+          <button id="paste-backup" class="btn ghost" type="button">Text einfügen</button>
         </div>
         <p class="error" id="import-error"></p>
         <button id="reset" class="link danger" type="button">Alle Daten löschen</button>

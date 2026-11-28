@@ -28,6 +28,23 @@ try {
 } catch { /* Standard behalten */ }
 const saveChoice = () => { try { localStorage.setItem(CHOICE_KEY, JSON.stringify(choice)); } catch { /* egal */ } };
 
+/** Eigener Bestätigungs-Dialog (statt Browser-Popup): Knöpfe unten, groß, im Stil der App. */
+let askDone = null;
+function ask(text, { ok = 'OK', danger = false } = {}) {
+  askDone?.(false);
+  $('#ask-text').textContent = text;
+  $('#ask-ok').textContent = ok;
+  $('#ask-ok').classList.toggle('danger', danger);
+  $('#ask').hidden = false;
+  return new Promise((resolve) => {
+    askDone = (v) => { askDone = null; $('#ask').hidden = true; resolve(v); };
+  });
+}
+$('#ask-ok').addEventListener('click', () => askDone?.(true));
+$('#ask-cancel').addEventListener('click', () => askDone?.(false));
+// Wird der Dialog anders geschlossen (Zurück, Rand, Escape), gilt das als Abbrechen.
+new MutationObserver(() => { if ($('#ask').hidden) askDone?.(false); }).observe($('#ask'), { attributes: true, attributeFilter: ['hidden'] });
+
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
@@ -174,10 +191,13 @@ function renderGoals(now) {
 $('#goals-card').addEventListener('click', (e) => {
   if (e.target.closest('#goal-add')) { openGoalSheet(); return; }
   const del = e.target.closest('[data-goal-del]');
-  if (del && confirm('Dieses Ziel löschen?')) {
-    state = removeGoal(state, del.dataset.goalDel);
-    save();
-    renderToday();
+  if (del) {
+    ask('Dieses Ziel löschen?', { ok: 'Löschen', danger: true }).then((yes) => {
+      if (!yes) return;
+      state = removeGoal(state, del.dataset.goalDel);
+      save();
+      renderToday();
+    });
   }
 });
 
@@ -307,10 +327,13 @@ $('#challenge-card').addEventListener('click', (e) => {
     const c = CHALLENGES.find((x) => x.id === state.challenge.active?.id);
     startRun(c?.kind === 'workout' ? 'normal' : 'challenge');
   }
-  if (e.target.closest('#ch-stop') && confirm('Challenge wirklich aufgeben? Dein Fortschritt darin geht verloren.')) {
-    state = stopChallenge(state);
-    save();
-    renderToday();
+  if (e.target.closest('#ch-stop')) {
+    ask('Challenge wirklich aufgeben? Dein Fortschritt darin geht verloren.', { ok: 'Aufgeben', danger: true }).then((yes) => {
+      if (!yes) return;
+      state = stopChallenge(state);
+      save();
+      renderToday();
+    });
   }
 });
 
@@ -463,10 +486,13 @@ function renderProgress() {
 }
 $('#history').addEventListener('click', (e) => {
   const b = e.target.closest('[data-del]');
-  if (!b || !confirm('Dieses Training löschen? Deine Stufen bleiben, wie sie sind.')) return;
-  state = deleteSession(state, b.dataset.del);
-  save();
-  renderProgress();
+  if (!b) return;
+  ask('Dieses Training löschen? Deine Stufen bleiben, wie sie sind.', { ok: 'Löschen', danger: true }).then((yes) => {
+    if (!yes) return;
+    state = deleteSession(state, b.dataset.del);
+    save();
+    renderProgress();
+  });
 });
 
 /* ---------- Ton, Sprache, Vibration, Bildschirm an ---------- */
@@ -671,6 +697,7 @@ function startRun(mode = 'normal', pathId = null) {
 $('#start').addEventListener('click', () => startRun('normal'));
 
 function showPhase(id) {
+  stopSteppers?.();
   ['warm', 'set', 'rest', 'done'].forEach((p) => { $(`#phase-${p}`).hidden = p !== id; });
 }
 
@@ -777,8 +804,28 @@ function renderSet() {
 }
 
 function showCount() { $('#count').textContent = run.count; }
-$('#minus').addEventListener('click', () => { run.count = Math.max(0, run.count - 1); showCount(); });
-$('#plus').addEventListener('click', () => { run.count += 1; showCount(); });
+function buzz() { if (state.settings.vibrate) navigator.vibrate?.(8); }
+function stepBy(d) { if (!run) return; run.count = Math.max(0, run.count + d); showCount(); buzz(); }
+// Gedrückt halten: nach 400 ms schnell weiterzählen. Ein kurzes Tippen zählt genau 1.
+const stepperStops = [];
+const stopSteppers = () => stepperStops.forEach((f) => f());
+for (const [id, d] of [['#minus', -1], ['#plus', 1]]) {
+  const el = $(id);
+  let hold = null, rep = null;
+  const stop = () => { clearTimeout(hold); clearInterval(rep); hold = rep = null; };
+  stepperStops.push(stop);
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (!e.isPrimary) return;
+    stop();
+    try { el.setPointerCapture(e.pointerId); } catch { /* egal */ }
+    stepBy(d);
+    hold = setTimeout(() => { rep = setInterval(() => stepBy(d), 90); }, 400);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => el.addEventListener(ev, stop));
+  el.addEventListener('click', (e) => { if (e.detail === 0) stepBy(d); }); // Tastatur
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
 
 function stopHold(record) {
   if (!run || !run.holdStart) return;
@@ -1090,9 +1137,11 @@ $('#run-close').addEventListener('click', () => {
   if (!run) return;
   if (!run.tick) { closeRun(); return; }
   const any = run.results.size > 0;
-  if (!confirm(any ? 'Training beenden? Deine abgeschlossenen Sätze werden gespeichert, der aktuelle Satz nicht.' : 'Training abbrechen?')) return;
-  if (any) finish();
-  else closeRun();
+  ask(any ? 'Training beenden? Deine abgeschlossenen Sätze werden gespeichert, der aktuelle Satz nicht.' : 'Training abbrechen?', { ok: any ? 'Beenden' : 'Abbrechen', danger: !any }).then((yes) => {
+    if (!yes || !run?.tick) return;
+    if (run.results.size > 0) finish();
+    else closeRun();
+  });
 });
 
 /* ---------- Einstellungen ---------- */
@@ -1128,8 +1177,27 @@ $('#opt-counter').addEventListener('change', (e) => setSetting('counter', e.targ
 $('#goal-minus').addEventListener('click', () => setSetting('weeklyGoal', Math.max(1, state.settings.weeklyGoal - 1)));
 $('#goal-plus').addEventListener('click', () => setSetting('weeklyGoal', Math.min(7, state.settings.weeklyGoal + 1)));
 
-$('#export').addEventListener('click', () => {
-  const blob = new Blob([store.exportJson(state)], { type: 'application/json' });
+$('#export').addEventListener('click', async () => {
+  const json = store.exportJson(state);
+  const name = `calisthenics-${dayKey(new Date())}.json`;
+  // Auf dem Handy: Teilen-Menü (In Dateien sichern, AirDrop, Mail …).
+  try {
+    const file = new File([json], name, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Calisthenics-Sicherung' });
+      return;
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    await copyBackup();
+    return;
+  }
+  // Eingebettet (z. B. Expo Go) gibt es keinen Download: dann als Text kopieren.
+  if (window.ReactNativeWebView) {
+    await copyBackup();
+    return;
+  }
+  const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `calisthenics-${dayKey(new Date())}.json`;
@@ -1137,6 +1205,36 @@ $('#export').addEventListener('click', () => {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+async function copyBackup() {
+  try {
+    await navigator.clipboard.writeText(store.exportJson(state));
+    toast('Sicherung kopiert. Füge sie z. B. in Notizen ein – und später hier mit „Text einfügen“.');
+  } catch {
+    toast('Kopieren ging nicht. Versuch es über „Exportieren“.');
+  }
+}
+$('#copy-backup').addEventListener('click', copyBackup);
+$('#paste-backup').addEventListener('click', async () => {
+  $('#paste-error').textContent = '';
+  $('#paste-text').value = '';
+  $('#paste-sheet').hidden = false;
+  try { const t = await navigator.clipboard?.readText?.(); if (t && t.trim().startsWith('{')) $('#paste-text').value = t; } catch { /* Nutzer fügt selbst ein */ }
+});
+$('#paste-close').addEventListener('click', () => { $('#paste-sheet').hidden = true; });
+$('#paste-ok').addEventListener('click', async () => {
+  const text = $('#paste-text').value.trim();
+  if (!text) { $('#paste-error').textContent = 'Bitte erst den Text einfügen.'; return; }
+  if (!await ask('Deine jetzigen Daten durch diese Sicherung ersetzen?', { ok: 'Ersetzen', danger: true })) return;
+  try {
+    state = store.importJson(text);
+    $('#paste-sheet').hidden = true;
+    renderSettings();
+    render();
+    toast('Sicherung geladen.');
+  } catch (err) {
+    $('#paste-error').textContent = err.message;
+  }
 });
 $('#import-file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
@@ -1152,8 +1250,8 @@ $('#import-file').addEventListener('change', async (e) => {
     $('#import-error').textContent = err.message;
   }
 });
-$('#reset').addEventListener('click', () => {
-  if (!confirm('Wirklich alle Trainings, Stufen und Einstellungen löschen? Das lässt sich nicht rückgängig machen.')) return;
+$('#reset').addEventListener('click', async () => {
+  if (!await ask('Wirklich alle Trainings, Stufen und Einstellungen löschen? Das lässt sich nicht rückgängig machen.', { ok: 'Alles löschen', danger: true })) return;
   state = defaultState();
   save();
   renderSettings();
@@ -1161,10 +1259,98 @@ $('#reset').addEventListener('click', () => {
   toast('Alle Daten gelöscht.');
 });
 
+/* ---------- Handy: Zurück-Geste und Wischen ---------- */
+// Jedes geöffnete Fenster bekommt einen Verlaufseintrag. „Zurück“ (Android-Taste, Wischgeste,
+// Expo-Hülle) schließt dann das oberste Fenster, statt die App zu verlassen.
+const LAYERS = ['#ask', '#paste-sheet', '#goal-sheet', '#path-sheet', '#settings', '#counter', '#run'];
+const openLayers = [];
+// Der Verlauf wird nicht bei jeder Änderung einzeln angefasst, sondern einmal pro Takt abgeglichen:
+// So geraten Verlauf und offene Fenster nicht durcheinander, wenn zwei Fenster gleichzeitig zugehen.
+let histDepth = 0;   // so viele eigene Einträge liegen gerade über dem Start
+let skipPop = 0;     // selbst ausgelöste Rücksprünge, die popstate ignorieren soll
+let syncQueued = false;
+function syncHistory() {
+  if (syncQueued) return;
+  syncQueued = true;
+  setTimeout(() => {
+    syncQueued = false;
+    const want = openLayers.length;
+    if (histDepth > want) {
+      skipPop++;
+      history.go(want - histDepth);
+      histDepth = want;
+    }
+    while (histDepth < want) {
+      histDepth++;
+      history.pushState({ depth: histDepth }, '');
+    }
+  }, 0);
+}
+function closeLayer(sel) {
+  if (sel === '#run') { $('#run-close').click(); return; }
+  if (sel === '#counter') { $('#counter-done').click(); return; }
+  $(sel).hidden = true;
+}
+for (const sel of LAYERS) {
+  new MutationObserver(() => {
+    const visible = !$(sel).hidden;
+    const i = openLayers.indexOf(sel);
+    if (visible && i < 0) openLayers.push(sel);
+    else if (!visible && i >= 0) openLayers.splice(i, 1);
+    else return;
+    syncHistory();
+  }).observe($(sel), { attributes: true, attributeFilter: ['hidden'] });
+}
+window.addEventListener('popstate', (e) => {
+  if (skipPop) { skipPop--; return; }
+  const depth = e.state?.depth || 0;
+  if (depth > histDepth) {
+    // Vorwärts-Wischen: nichts öffnen, einfach wieder zurück auf den richtigen Stand.
+    histDepth = depth;
+    syncHistory();
+    return;
+  }
+  histDepth = depth;
+  // Zurück: oberstes Fenster schließen. Das Training fragt erst nach und bleibt dann offen.
+  const top = openLayers[openLayers.length - 1];
+  if (top) closeLayer(top);
+  syncHistory();
+});
+
+// Sheets nach unten wischen zum Schließen.
+for (const sheet of $$('.overlay:not(.ask) .sheet')) {
+  const grab = document.createElement('div');
+  grab.className = 'grab';
+  grab.setAttribute('aria-hidden', 'true');
+  sheet.prepend(grab);
+  let y0 = null, dy = 0;
+  sheet.addEventListener('touchstart', (e) => {
+    if (sheet.scrollTop > 0 || e.target.closest('input, textarea, select, button, .seg, .stepper')) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0;
+    sheet.style.transition = 'none';
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    sheet.style.transform = dy ? `translateY(${dy}px)` : '';
+  }, { passive: true });
+  const endDrag = (close) => {
+    if (y0 === null) return;
+    sheet.style.transition = '';
+    sheet.style.transform = '';
+    if (close && dy > 90) sheet.closest('.overlay').hidden = true;
+    y0 = null;
+  };
+  sheet.addEventListener('touchend', () => endDrag(true));
+  sheet.addEventListener('touchcancel', () => endDrag(false));
+}
+
 // Sheets schließen: Tippen auf den dunklen Rand oder Escape.
 $$('.overlay').forEach((o) => o.addEventListener('click', (e) => { if (e.target === o) o.hidden = true; }));
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') $$('.overlay').forEach((o) => { o.hidden = true; });
+  if (e.key !== 'Escape') return;
+  if (!$('#ask').hidden) { askDone?.(false); return; }
+  $$('.overlay').forEach((o) => { o.hidden = true; });
 });
 
 /* ---------- Start ---------- */

@@ -1,5 +1,5 @@
 // Service Worker: macht die App offline nutzbar (Cache zuerst, Update im Hintergrund).
-const CACHE = 'calisthenics-v4';
+const CACHE = 'calisthenics-v5';
 // Die Gesichtserkennung (MediaPipe, ~12 MB) liegt in einem eigenen Cache: erst bei der ersten
 // Nutzung geladen, danach nie neu – die Dateien ändern sich nur mit einer neuen Versionsnummer.
 const VENDOR_CACHE = 'mediapipe-0.10.35';
