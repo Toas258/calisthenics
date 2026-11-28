@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   levelProgress, findRecords, ACHIEVEMENTS, unlockedAchievements, weekStreak,
-  CHALLENGES, challengeTarget, challengeStatus, planAdjust,
+  CHALLENGES, challengeTarget, challengeStatus, planAdjust, availableChallenges, challengeDoneToday,
 } from '../src/motivation.js';
 import { getPath } from '../src/exercises.js';
 import { defaultState } from '../src/store.js';
@@ -102,4 +102,23 @@ test('more challenges: short starter week counts any workout, equipment is marke
   assert.equal(CHALLENGES.find((c) => c.pathId === 'pull').needs, 'bar');
   const p100 = CHALLENGES.find((c) => c.id === 'push100');
   assert.equal(challengeTarget(p100, p100.days), 100);
+});
+
+test('rowing challenge is hidden when a bar is there, pull-ups need the bar', () => {
+  const ids = (s) => availableChallenges(s).map((c) => c.id);
+  assert.ok(ids({ bar: false }).includes('row30'));
+  assert.ok(!ids({ bar: false }).includes('pull30'));
+  assert.ok(!ids({ bar: true }).includes('row30'));
+  assert.ok(ids({ bar: true }).includes('pull30'));
+});
+
+test('challengeDoneToday adds up all of today, not other days or paths', () => {
+  const c = CHALLENGES.find((x) => x.id === 'push30');
+  const list = [
+    sess(at(11, 27), [push(1, [10])]),
+    sess(at(11, 28, 8), [push(1, [6])]),
+    sess(at(11, 28, 19), [push(2, [5, 4]), { pathId: 'legs', levelIdx: 0, sets: [30], hold: false }]),
+  ];
+  assert.equal(challengeDoneToday(list, c, at(11, 28, 21)), 15);
+  assert.equal(challengeDoneToday(list, CHALLENGES.find((x) => x.kind === 'workout'), at(11, 28, 21)), 2);
 });

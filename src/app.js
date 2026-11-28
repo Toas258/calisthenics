@@ -7,7 +7,7 @@ import {
 } from './store.js';
 import { GOAL_TEMPLATES, goalProgress, goalText, daysLeft, monthChallenge, xpTotal, levelInfo } from './goals.js';
 import { streak, weekCount, totals, weeklyVolume, heatmap, dayKey, pathHistory } from './progress.js';
-import { levelProgress, findRecords, ACHIEVEMENTS, weekStreak, CHALLENGES, challengeStatus, planAdjust } from './motivation.js';
+import { levelProgress, findRecords, ACHIEVEMENTS, weekStreak, CHALLENGES, challengeStatus, planAdjust, availableChallenges, challengeDoneToday } from './motivation.js';
 import { figureSvg } from './figures.js';
 import { createRepCounter } from './repcounter.js';
 
@@ -265,17 +265,21 @@ function renderChallenge(now) {
     const doneN = state.challenge.completed.length;
     card.innerHTML = `<div class="card-head"><h2>Challenges</h2>${doneN ? `<span class="pill">${doneN} geschafft</span>` : ''}</div>
       <p class="muted small">Jeden Tag ein bisschen mehr. Verpasste Tage sind kein Problem – es geht einfach mit dem nächsten Tag weiter.</p>
-      <div class="ch-list">${CHALLENGES.filter((c) => eqOk(c.needs)).map((c) => `<button type="button" class="ch-opt" data-ch="${c.id}"><span><b>${esc(c.name)}</b>${c.desc ? `<small class="ch-desc">${esc(c.desc)}</small>` : ''}</span><small>${c.kind === 'workout' ? `${c.days} Tage` : `${c.base} → ${c.base + c.step * (c.days - 1)} ${esc(c.unit)}`}</small></button>`).join('')}</div>`;
+      <div class="ch-list">${availableChallenges(state.settings).map((c) => `<button type="button" class="ch-opt" data-ch="${c.id}"><span><b>${esc(c.name)}</b>${c.desc ? `<small class="ch-desc">${esc(c.desc)}</small>` : ''}</span><small>${c.kind === 'workout' ? `${c.days} Tage` : `${c.base} → ${c.base + c.step * (c.days - 1)} ${esc(c.unit)}`}</small></button>`).join('')}</div>`;
     return;
   }
   const s = challengeStatus(a, now);
   const c = s.challenge;
+  const have = c.kind === 'workout' ? 0 : challengeDoneToday(state.sessions, c, now);
+  const left = Math.max(0, s.target - have);
   card.innerHTML = `<div class="card-head"><h2>${esc(c.name)}</h2><span class="pill">Tag ${s.doneToday ? s.done : s.day}/${c.days}</span></div>
     <div class="pbar"><i style="width:${Math.round((s.done / c.days) * 100)}%"></i></div>
     <p class="muted small">${c.kind === 'workout'
     ? (s.doneToday ? 'Heute erledigt ✓ Morgen wieder ein Training.' : 'Heute: <b>ein Training</b>, egal welche Dauer.')
-    : s.doneToday ? `Heute erledigt ✓ Morgen: ${c.base + c.step * s.done} ${esc(c.unit)}.` : `Heute: <b>${s.target} ${esc(c.unit)}</b> insgesamt, in so vielen Sätzen wie du brauchst.`}</p>
-    <div class="row">${s.doneToday ? '' : '<button type="button" class="btn primary" id="ch-go">Jetzt machen</button>'}<button type="button" class="link danger" id="ch-stop">Aufgeben</button></div>`;
+    : s.doneToday ? `Heute erledigt ✓ Morgen: ${c.base + c.step * s.done} ${esc(c.unit)}.` : !have ? `Heute: <b>${s.target} ${esc(c.unit)}</b> insgesamt, in so vielen Sätzen wie du brauchst.`
+      : left ? `Heute: <b>${s.target} ${esc(c.unit)}</b> insgesamt – ${have} hast du schon, noch <b>${left}</b>.`
+        : `Heute schon ${have} ${esc(c.unit)} geschafft – Tagesziel erreicht!`}</p>
+    <div class="row">${s.doneToday ? '' : left || c.kind === 'workout' ? '<button type="button" class="btn primary" id="ch-go">Jetzt machen</button>' : '<button type="button" class="btn primary" id="ch-mark">Tag abhaken</button>'}<button type="button" class="link danger" id="ch-stop">Aufgeben</button></div>`;
 }
 
 $('#challenge-card').addEventListener('click', (e) => {
@@ -284,6 +288,19 @@ $('#challenge-card').addEventListener('click', (e) => {
     state = startChallenge(state, opt.dataset.ch, new Date());
     save();
     renderToday();
+    return;
+  }
+  if (e.target.closest('#ch-mark')) {
+    const now = new Date();
+    const s = challengeStatus(state.challenge.active, now);
+    if (challengeDoneToday(state.sessions, s.challenge, now) >= s.target) {
+      state = markChallengeDay(state, now);
+      state = syncAchievements(state, now).state;
+      save();
+      confetti();
+      toast(state.challenge.active ? `Tag ${s.day} geschafft!` : 'Challenge abgeschlossen! 🏅');
+      renderToday();
+    }
     return;
   }
   if (e.target.closest('#ch-go')) {
@@ -587,7 +604,7 @@ function recoverRun() {
   if (state.challenge.active && dayKey(when) === dayKey(new Date())) {
     const s = challengeStatus(state.challenge.active, when);
     const isWorkout = s.challenge.kind === 'workout';
-    if ((saved.mode === 'challenge' && !isWorkout && sumSets(items) >= s.target) || (saved.mode !== 'challenge' && isWorkout)) state = markChallengeDay(state, when);
+    if ((saved.mode === 'challenge' && !isWorkout && challengeDoneToday(state.sessions, s.challenge, when) >= s.target) || (saved.mode !== 'challenge' && isWorkout)) state = markChallengeDay(state, when);
   }
   state = syncGoals(state, new Date()).state;
   state = syncMonth(state, when).state; // falls das Training noch im Vormonat lag
@@ -630,7 +647,7 @@ function workoutFor(mode, pathId) {
     const levelIdx = challengeLevel(c);
     const level = getPath(c.pathId).levels[levelIdx];
     // Viele mögliche Sätze; das Training endet, sobald das Tagesziel erreicht ist.
-    return { minutes: 5, warmup: false, warmupSec: 0, target: s.target, blocks: [{ pathId: c.pathId, levelIdx, level, sets: 12, rest: 40 }] };
+    return { minutes: 5, warmup: false, warmupSec: 0, target: s.target, already: challengeDoneToday(state.sessions, c, new Date()), blocks: [{ pathId: c.pathId, levelIdx, level, sets: 12, rest: 40 }] };
   }
   const p = getPath(pathId);
   const levelIdx = clampLevel(p, state.levels[pathId]);
@@ -661,8 +678,9 @@ function blockLevel(b) {
   return getPath(b.pathId).levels[b.levelIdx];
 }
 
+/** Heute schon geschafft (frühere Versuche, andere Trainings) plus dieser Lauf. */
 function challengeTotal() {
-  return sumSets([...run.results.values()]);
+  return (run.w.already || 0) + sumSets([...run.results.values()]);
 }
 
 function next() {
@@ -986,14 +1004,14 @@ function finish() {
     if (run.mode === 'challenge' && state.challenge.active) {
       // Zählt für den Tag, an dem die Challenge gestartet wurde (auch über Mitternacht).
       const before = challengeStatus(state.challenge.active, startedAt);
-      if (sumSets(items) >= run.w.target && !before.doneToday) {
+      if (run.w.already + sumSets(items) >= run.w.target && !before.doneToday) {
         state = markChallengeDay(state, startedAt);
         party = true;
         lines.push(state.challenge.active
           ? `<li class="up"><b>Challenge-Tag ${before.day} geschafft!</b> Morgen: ${challengeStatus(state.challenge.active, now).target} ${esc(before.challenge.unit)}</li>`
           : `<li class="up"><b>Challenge abgeschlossen!</b> ${esc(before.challenge.name)} – alle ${before.challenge.days} Tage.</li>`);
       } else if (!before.doneToday) {
-        lines.push(`<li class="down">Tagesziel noch nicht erreicht (${sumSets(items)} von ${run.w.target}). Du kannst heute noch einmal starten.</li>`);
+        lines.push(`<li class="down">Tagesziel noch nicht erreicht (${run.w.already + sumSets(items)} von ${run.w.target}). Starte heute einfach nochmal – es wird zusammengezählt.</li>`);
       }
     }
     if (run.mode === 'normal' && state.challenge.active) {

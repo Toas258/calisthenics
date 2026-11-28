@@ -132,10 +132,30 @@ export const CHALLENGES = [
   { id: 'squat30', pathId: 'legs', name: '30 Tage Kniebeuge', unit: 'Wiederholungen', days: 30, base: 20, step: 3 },
   { id: 'plank30', pathId: 'core', name: '30 Tage Rumpf', unit: 'Sekunden', days: 30, base: 30, step: 5, level: 0 },
   { id: 'bridge14', pathId: 'hinge', name: '14 Tage Po', unit: 'Wiederholungen', days: 14, base: 20, step: 4, level: 0 },
-  { id: 'row30', pathId: 'row', name: '30 Tage Rudern', desc: 'Guter Rücken ohne Stange', unit: 'Wiederholungen', days: 30, base: 10, step: 2 },
+  { id: 'row30', pathId: 'row', hideWith: 'bar', name: '30 Tage Rudern', desc: 'Guter Rücken ohne Stange', unit: 'Wiederholungen', days: 30, base: 10, step: 2 },
   { id: 'pull30', pathId: 'pull', needs: 'bar', name: '30 Tage Klimmzug', unit: 'Wiederholungen', days: 30, base: 5, step: 1 },
   { id: 'hand21', pathId: 'hand', name: '21 Tage Handstand', desc: 'Handstand an der Wand', unit: 'Sekunden', days: 21, base: 20, step: 3, level: 2 },
 ];
+
+/** Challenges, die zur Ausstattung passen (Rudern fällt weg, sobald es eine Klimmzugstange gibt – wie bei den Übungen). */
+export function availableChallenges(settings = {}) {
+  return CHALLENGES.filter((c) => (!c.needs || settings[c.needs]) && !(c.hideWith && settings[c.hideWith]));
+}
+
+/**
+ * Was heute schon für die Challenge geschafft ist: alle Sätze dieser Übungsreihe von heute,
+ * auch aus abgebrochenen Versuchen oder normalen Trainings. Bei Trainings-Challenges: Anzahl Trainings.
+ */
+export function challengeDoneToday(sessions, c, now) {
+  const k = dayKey(now);
+  let n = 0;
+  for (const s of sessions) {
+    if (dayKey(s.date) !== k) continue;
+    if (c.kind === 'workout') { n++; continue; }
+    for (const it of s.items) if (it.pathId === c.pathId) n += it.sets.reduce((a, b) => a + b, 0);
+  }
+  return n;
+}
 
 /** Tagesziel (Summe über alle Sätze) für Tag 1…n. Bei Trainings-Challenges: 1 Training. */
 export function challengeTarget(c, day) {
