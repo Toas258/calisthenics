@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createStore, defaultState, addPlan, pendingCheckin, recordCheckin, DEFAULT_SETTINGS } from '../src/store.js';
+import { createStore, defaultState, addPlan, pendingCheckin, recordCheckin, DEFAULT_SETTINGS, shouldJumpToCheckin } from '../src/store.js';
 
 const fakeStorage = () => {
   const m = new Map();
@@ -115,4 +115,21 @@ test('recordCheckin stores tags', () => {
   assert.deepEqual(st.entries[0].tags, ['sport']);
   st = recordCheckin(addPlan(defaultState(), { bedtime: d(28, 23, 0), onset: d(28, 23, 15), wake: d(29, 6, 0), latest: d(29, 6, 0) }, d(28, 23, 0)), null, { rating: 3, latencyMin: 15 }, d(29, 7, 0));
   assert.equal(st.entries.length, 0);
+});
+
+test('import drops malformed weekPlan values and invalid debtResetAt', () => {
+  const store = createStore(fakeStorage());
+  const bad = { ...defaultState(), weekPlan: { 1: 700, 2: '06:15', 3: 'x' }, debtResetAt: 'kaputt' };
+  store.importJson(JSON.stringify(bad));
+  const s = store.load();
+  assert.deepEqual(s.weekPlan, { 2: '06:15' });
+  assert.equal(s.debtResetAt, null);
+});
+
+test('shouldJumpToCheckin jumps only once per pending plan', () => {
+  const p = { id: 'a' };
+  assert.equal(shouldJumpToCheckin(p, null), true);
+  assert.equal(shouldJumpToCheckin(p, 'a'), false);
+  assert.equal(shouldJumpToCheckin({ id: 'b' }, 'a'), true);
+  assert.equal(shouldJumpToCheckin(null, null), false);
 });

@@ -2,7 +2,7 @@
 import { parseHHMM, formatHHMM, suggestWakeTimes, suggestBedtimes, addMinutes } from './sleep.js';
 import { LATENCY_PRESETS } from './learn.js';
 import { summary, localDate } from './stats.js';
-import { createStore, addPlan, pendingCheckin, recordCheckin } from './store.js';
+import { createStore, addPlan, pendingCheckin, recordCheckin, shouldJumpToCheckin } from './store.js';
 import { shortcutUrl } from './shortcut.js';
 import { nightPhase, sunriseColor, shouldOfferResume } from './night.js';
 import { createAlarmSound, unlockAudio, ensureRunning } from './audio.js';
@@ -209,6 +209,7 @@ let ciRating = null;
 let ciLatency = LATENCY_PRESETS.normal;
 let ciTags = new Set();
 let ciDismissed = null;
+let ciJumpedFor = null;
 
 $('#ci-tags').replaceChildren(...TAGS.map((t) => {
   const b = document.createElement('button');
@@ -227,6 +228,7 @@ function renderCheckin() {
   if (night.active) { card.hidden = true; return; }
   const p = pendingCheckin(state, new Date());
   if (!p || ciDismissed === p.id) { card.hidden = true; ciPlan = null; return; }
+  ciJumpedFor = p.id; // Karte wurde gezeigt: nicht später erneut nach Heute springen.
   if (ciPlan?.id === p.id && !card.hidden) return;
   ciPlan = p;
   ciRating = null;
@@ -243,11 +245,12 @@ function renderCheckin() {
 }
 
 function checkCheckin() {
-  if (pendingCheckin(state, new Date()) && currentView !== 'today' && !night.active && $('#resume').hidden) {
-    const p = pendingCheckin(state, new Date());
-    if (ciDismissed !== p.id) showView('today');
-  } else if (currentView === 'today') {
+  const p = pendingCheckin(state, new Date());
+  if (currentView === 'today') {
     renderCheckin();
+  } else if (!night.active && $('#resume').hidden && ciDismissed !== p?.id && shouldJumpToCheckin(p, ciJumpedFor)) {
+    ciJumpedFor = p.id;
+    showView('today');
   }
 }
 

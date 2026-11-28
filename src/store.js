@@ -21,6 +21,15 @@ export function defaultState() {
   return { version: 1, settings: { ...DEFAULT_SETTINGS }, plans: [], entries: [], lastWakeByWeekday: {}, lastTipDate: null, weekPlan: {}, debtResetAt: null };
 }
 
+function cleanWeekPlan(wp) {
+  const out = {};
+  if (!wp || typeof wp !== 'object') return out;
+  for (const [k, v] of Object.entries(wp)) {
+    if (/^[0-6]$/.test(k) && typeof v === 'string' && /^\d\d:\d\d$/.test(v)) out[k] = v;
+  }
+  return out;
+}
+
 function normalize(raw) {
   const base = defaultState();
   return {
@@ -30,8 +39,8 @@ function normalize(raw) {
     entries: Array.isArray(raw.entries) ? raw.entries : [],
     lastWakeByWeekday: raw.lastWakeByWeekday && typeof raw.lastWakeByWeekday === 'object' ? raw.lastWakeByWeekday : {},
     lastTipDate: typeof raw.lastTipDate === 'string' ? raw.lastTipDate : null,
-    weekPlan: raw.weekPlan && typeof raw.weekPlan === 'object' ? raw.weekPlan : {},
-    debtResetAt: typeof raw.debtResetAt === 'string' ? raw.debtResetAt : null,
+    weekPlan: cleanWeekPlan(raw.weekPlan),
+    debtResetAt: typeof raw.debtResetAt === 'string' && !Number.isNaN(Date.parse(raw.debtResetAt)) ? raw.debtResetAt : null,
   };
 }
 
@@ -86,6 +95,11 @@ export function addPlan(state, { bedtime, onset, wake, latest }, now) {
     plans: [...state.plans.filter((p) => p.rated || new Date(p.wake) <= now), plan].slice(-200),
     lastWakeByWeekday: { ...state.lastWakeByWeekday, [latest.getDay()]: formatHHMM(latest) },
   };
+}
+
+// Zur Rückmeldung springen nur einmal pro offenem Plan, nicht bei jeder Prüfung.
+export function shouldJumpToCheckin(pending, lastJumpedId) {
+  return !!pending && pending.id !== lastJumpedId;
 }
 
 export function pendingCheckin(state, now) {
