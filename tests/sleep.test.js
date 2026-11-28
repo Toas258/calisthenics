@@ -68,3 +68,14 @@ test('DST safe', () => {
   const { best } = suggestWakeTimes({ bedtime: d(24, 23, 30, 9), latest: d(25, 7, 0, 9) });
   assert.equal(best.sleepMin, best.cycles * 90);
 });
+
+test('notBefore drops wake times in the past', () => {
+  // Bett 05:00 eingetragen, jetzt ist 06:50, spätestens 08:00 → 06:45 ist vorbei
+  const { best, alternatives } = suggestWakeTimes({ bedtime: d(29, 5, 0), latest: d(29, 8, 0), notBefore: d(29, 6, 50) });
+  assert.equal(hm(best.wake), '08:00');
+  assert.equal(best.tooShort, true);
+  assert.deepEqual(alternatives, []);
+  const r = suggestWakeTimes({ bedtime: d(28, 22, 0), latest: d(29, 6, 0), notBefore: d(29, 3, 0) });
+  assert.equal(hm(r.best.wake), '05:45');
+  assert.deepEqual(r.alternatives.map((o) => hm(o.wake)), ['04:15']);
+});

@@ -1,13 +1,18 @@
 // Sanfter Weckton, komplett mit Web Audio erzeugt (keine Dateien nötig).
 const NOTES = [523.25, 587.33, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33]; // C-Dur-Pentatonik
 
+/** Startet den AudioContext wieder – auch im iOS-Zustand "interrupted" (nach Anruf, Siri …). */
+export function ensureRunning(ctx) {
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+}
+
 export function unlockAudio(ctx) {
   const buf = ctx.createBuffer(1, 1, 22050);
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.connect(ctx.destination);
   src.start(0);
-  if (ctx.state === 'suspended') ctx.resume();
+  ensureRunning(ctx);
 }
 
 export function createAlarmSound(ctx) {
@@ -31,7 +36,7 @@ export function createAlarmSound(ctx) {
   return {
     start(rampSec = 180) {
       if (master) return;
-      if (ctx.state === 'suspended') ctx.resume();
+      ensureRunning(ctx);
       master = ctx.createGain();
       master.gain.setValueAtTime(0.001, ctx.currentTime);
       master.gain.exponentialRampToValueAtTime(0.6, ctx.currentTime + rampSec);

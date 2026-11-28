@@ -28,3 +28,11 @@ export function sunriseColor(progress) {
   }
   return `rgb(${STOPS[STOPS.length - 1][1].join(',')})`;
 }
+
+/** Nach einem Neuladen: Nacht-Modus fortsetzen anbieten, bis 60 Min nach der Weckzeit. */
+export function shouldOfferResume(saved, now) {
+  if (!saved || !saved.active) return false;
+  const w = new Date(saved.wake).getTime();
+  if (!Number.isFinite(w)) return false;
+  return now.getTime() <= w + 60 * 60000;
+}

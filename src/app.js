@@ -4,8 +4,9 @@ import { LATENCY_PRESETS } from './learn.js';
 import { summary, localDate } from './stats.js';
 import { createStore, addPlan, pendingCheckin, recordCheckin } from './store.js';
 import { shortcutUrl } from './shortcut.js';
-import { nightPhase, sunriseColor } from './night.js';
-import { createAlarmSound, unlockAudio } from './audio.js';
+import { nightPhase, sunriseColor, shouldOfferResume } from './night.js';
+import { createAlarmSound, unlockAudio, ensureRunning } from './audio.js';
+import { isAppleMobile } from './platform.js';
 import { tipForToday } from './tips.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -20,6 +21,8 @@ try {
   storage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) };
 }
 const store = createStore(storage);
+const IOS = isAppleMobile(navigator);
+const NIGHT_KEY = 'wecker.night';
 let state = store.load();
 const save = () => store.save(state);
 
@@ -75,8 +78,8 @@ function computePlan() {
   const bedtime = bedMode === 'now'
     ? now
     : parseHHMM($('#bedtime').value || '23:00', new Date(now.getTime() - 3 * 3600_000));
-  const latest = parseHHMM(latestVal, bedtime);
-  const { best, alternatives } = suggestWakeTimes({ bedtime, latest, latencyMin: s.latencyMin, cycleMin: s.cycleMin });
+  const latest = parseHHMM(latestVal, bedtime > now ? bedtime : now);
+  const { best, alternatives } = suggestWakeTimes({ bedtime, latest, latencyMin: s.latencyMin, cycleMin: s.cycleMin, notBefore: now });
   return { bedtime, onset: addMinutes(bedtime, s.latencyMin), latest, options: [best, ...alternatives] };
 }
 
@@ -192,6 +195,7 @@ function checkCheckin() {
   $('#ci-min').value = '';
   $('#ci-save').disabled = true;
   $('#ci-sub').textContent = `Geweckt um ${formatHHMM(new Date(p.wake))}. Deine Antwort hilft der App, besser zu rechnen.`;
+  $('#ci-lat-q').textContent = `Wie lange nach ${formatHHMM(new Date(p.bedtime))} Uhr bist du eingeschlafen?`;
   $('#checkin').hidden = false;
 }
 
@@ -292,24 +296,60 @@ function renderNightInfo() {
     ? `Nächste Weckzeit: ${formatHHMM(new Date(p.wake))} · Sonnenaufgang ab ${formatHHMM(addMinutes(new Date(p.wake), -state.settings.windowMin))}`
     : 'Erst unter „Planen“ eine Weckzeit wählen.';
   $('#night-start').disabled = !p;
+  $('#night-hint').textContent = IOS
+    ? 'Die App muss dafür offen bleiben. Der iPhone-Wecker aus „Wecker stellen“ bleibt als Sicherung bestehen.'
+    : 'Auf diesem Gerät weckt nur der Nacht-Modus: Fenster offen lassen und Lautsprecher anlassen.';
+}
+
+function nightBanner(text) {
+  const b = $('#night-banner');
+  b.textContent = text;
+  b.hidden = false;
+}
+const BG_TEXT = IOS
+  ? 'App war im Hintergrund – nur der iPhone-Wecker klingelt sicher.'
+  : 'App war im Hintergrund – bitte offen lassen, damit der Wecker klingelt.';
+
+function persistNight() {
+  try {
+    storage.setItem(NIGHT_KEY, JSON.stringify({ active: night.active, wake: night.wake?.toISOString(), snoozes: night.snoozes }));
+  } catch { /* egal */ }
 }
 
 async function requestWakeLock() {
+  const fail = () => nightBanner(IOS
+    ? 'Bildschirm bleibt evtl. nicht an – stell „Automatische Sperre“ auf „Nie“, sonst klingelt nur der iPhone-Wecker.'
+    : 'Bildschirm bleibt evtl. nicht an – Energiespar-Einstellungen prüfen.');
+  if (!('wakeLock' in navigator)) { fail(); return; }
   try {
-    if ('wakeLock' in navigator) night.lock = await navigator.wakeLock.request('screen');
-  } catch { /* nicht verfügbar */ }
+    night.lock = await navigator.wakeLock.request('screen');
+    night.lock.addEventListener('release', () => {
+      if (night.active && !document.hidden) requestWakeLock();
+    });
+  } catch {
+    fail();
+  }
 }
 
-function startNight() {
-  const p = nextPlan();
-  if (!p) { showView('night'); return; }
+function startNight(resume = null) {
+  const p = resume ? null : nextPlan();
+  if (!resume && !p) { showView('night'); toast('Keine Weckzeit in der Zukunft – bitte unter „Planen“ wählen.'); return; }
+  // iOS: Ton soll auch bei Stummschalter spielen.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* egal */ }
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (Ctx) {
     night.ctx = night.ctx || new Ctx();
     unlockAudio(night.ctx);
     night.sound = createAlarmSound(night.ctx);
   }
-  Object.assign(night, { active: true, wake: new Date(p.wake), snoozes: 0, wasHidden: false, ringing: false });
+  Object.assign(night, {
+    active: true,
+    wake: resume ? new Date(resume.wake) : new Date(p.wake),
+    snoozes: resume ? resume.snoozes || 0 : 0,
+    wasHidden: false,
+    ringing: false,
+  });
+  persistNight();
   $('#night').hidden = false;
   $('#night-banner').hidden = true;
   $('#night-alarm').hidden = true;
@@ -335,7 +375,7 @@ function tickNight() {
     $('#night-snooze').textContent = `Schlummern (${state.settings.snoozeMin} min)`;
     if (!night.ringing) {
       night.ringing = true;
-      night.sound?.start(180);
+      night.sound?.start(night.snoozes > 0 ? 20 : 180);
     }
   } else {
     $('#night-alarm').hidden = true;
@@ -347,6 +387,7 @@ function tickNight() {
 
 function stopNight() {
   night.active = false;
+  persistNight();
   clearInterval(night.timer);
   night.sound?.stop();
   night.ringing = false;
@@ -357,13 +398,14 @@ function stopNight() {
   renderNightInfo();
 }
 
-$('#night-start').addEventListener('click', startNight);
+$('#night-start').addEventListener('click', () => startNight());
 $('#night-snooze').addEventListener('click', () => {
   if (night.snoozes >= state.settings.maxSnooze) return;
   night.snoozes++;
   night.sound?.stop();
   night.ringing = false;
   night.wake = addMinutes(new Date(), state.settings.snoozeMin);
+  persistNight();
   tickNight();
 });
 $('#night-off').addEventListener('click', () => {
@@ -392,9 +434,9 @@ document.addEventListener('visibilitychange', () => {
     return;
   }
   if (night.active) {
-    if (night.wasHidden) $('#night-banner').hidden = false;
+    if (night.wasHidden) nightBanner(BG_TEXT);
     requestWakeLock();
-    if (night.ctx?.state === 'suspended') night.ctx.resume();
+    if (night.ctx) ensureRunning(night.ctx);
     tickNight();
   } else {
     renderPlan();
@@ -466,11 +508,30 @@ $('#import-file').addEventListener('change', async (e) => {
   }
 });
 
+/* ---------- Fortsetzen nach Neuladen ---------- */
+function checkResume() {
+  let saved = null;
+  try { saved = JSON.parse(storage.getItem(NIGHT_KEY)); } catch { /* egal */ }
+  if (!shouldOfferResume(saved, new Date())) return;
+  $('#resume-sub').textContent = `Wecker ${formatHHMM(new Date(saved.wake))}. Tippe auf „Fortsetzen“, damit Licht und Ton wieder laufen.`;
+  $('#resume').hidden = false;
+  $('#resume-go').onclick = () => { $('#resume').hidden = true; startNight(saved); };
+  $('#resume-stop').onclick = () => {
+    $('#resume').hidden = true;
+    night.active = false;
+    persistNight();
+    checkCheckin();
+  };
+}
+
 /* ---------- Start ---------- */
+// Auf dem iPhone würde der Nacht-Modus ohne Kurzbefehl keinen sicheren Wecker stellen.
+$('#plan-night').hidden = IOS;
+checkResume();
 initLatest();
 renderPlan();
-checkCheckin();
-setInterval(checkCheckin, 60_000);
+if ($('#resume').hidden) checkCheckin();
+setInterval(() => { if ($('#resume').hidden) checkCheckin(); }, 60_000);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -24,3 +24,15 @@ test('sunriseColor stops', () => {
   assert.equal(sunriseColor(0.6), 'rgb(200,80,30)');
   assert.equal(sunriseColor(2), 'rgb(255,220,170)');
 });
+
+import { shouldOfferResume } from '../src/night.js';
+
+test('shouldOfferResume only for active night up to 60 min after wake', () => {
+  const w = wake.toISOString();
+  assert.equal(shouldOfferResume(null, before(30)), false);
+  assert.equal(shouldOfferResume({ active: false, wake: w }, before(30)), false);
+  assert.equal(shouldOfferResume({ active: true, wake: w }, before(30)), true);
+  assert.equal(shouldOfferResume({ active: true, wake: w }, before(-59)), true);
+  assert.equal(shouldOfferResume({ active: true, wake: w }, before(-61)), false);
+  assert.equal(shouldOfferResume({ active: true, wake: 'kaputt' }, before(30)), false);
+});

@@ -97,7 +97,7 @@
         <p class="meta" id="night-info"></p>
       </div>
       <button id="night-start" class="btn primary" type="button">Nacht-Modus starten</button>
-      <p class="hint">Auf dem iPhone muss die App dafür offen bleiben. Der iPhone-Wecker bleibt als Sicherung bestehen.</p>
+      <p class="hint" id="night-hint"></p>
     </section>
 
     <!-- EINSTELLUNGEN -->
@@ -118,11 +118,13 @@
         <ol>
           <li>Öffne die <b>Kurzbefehle</b>-App und tippe auf <b>+</b>.</li>
           <li>Nenne den Kurzbefehl genau <b id="guide-name">Wecker stellen</b>.</li>
-          <li>Füge die Aktion <b>„Wecker erstellen“</b> hinzu. Tippe auf die Uhrzeit und wähle <b>„Kurzbefehleingabe“</b>. Als Bezeichnung: <b>Schlafzyklus</b>.</li>
+          <li><b>Alte Wecker ausschalten</b> (damit beim Neu-Planen nicht der alte klingelt): Aktion <b>„Alle Wecker abrufen“</b> hinzufügen und einen Filter setzen: <b>Bezeichnung ist Schlafzyklus</b>.</li>
+          <li>Darunter <b>„Mit jedem wiederholen“</b> und in die Wiederholung die Aktion <b>„Wecker umschalten“</b>: <b>Wiederholungsobjekt</b> → <b>Aus</b>.</li>
+          <li>Nach der Wiederholung: Aktion <b>„Wecker erstellen“</b>. Tippe auf die Uhrzeit und wähle <b>„Kurzbefehleingabe“</b>. Als Bezeichnung: <b>Schlafzyklus</b>.</li>
           <li>Öffne die Details des Kurzbefehls (ⓘ) und stelle <b>„Eingabe empfangen“</b> auf <b>Text</b>.</li>
-          <li>Teste es einmal mit „Wecker stellen“ in dieser App. Beim ersten Mal fragt iOS nach einer Erlaubnis – erlauben.</li>
+          <li>Teste es einmal mit „Wecker stellen“ in dieser App. Beim ersten Mal fragt iOS nach einer Erlaubnis – erlauben. Prüfe danach in der Uhr-App, ob der Wecker zur richtigen Zeit an ist.</li>
         </ol>
-        <p class="meta">Alte „Schlafzyklus“-Wecker kannst du in der Uhr-App ausschalten oder löschen.</p>
+        <p class="meta">Die Namen der Aktionen können je nach iOS-Version leicht abweichen – in der Aktionssuche einfach „Wecker“ eingeben. Ausgeschaltete „Schlafzyklus“-Wecker kannst du ab und zu in der Uhr-App löschen.</p>
       </details>
 
       <div class="card">
@@ -166,7 +168,7 @@
         <button type="button" data-r="4">4</button>
         <button type="button" data-r="5">5<small>topfit</small></button>
       </div>
-      <div class="q">Wie schnell bist du eingeschlafen?</div>
+      <div class="q" id="ci-lat-q">Wie schnell bist du eingeschlafen?</div>
       <div class="chips" id="ci-latency">
         <button type="button" data-l="schnell">schnell <small>~5 min</small></button>
         <button type="button" data-l="normal" class="sel">normal <small>~15 min</small></button>
@@ -180,9 +182,21 @@
     </div>
   </div>
 
+  <!-- NACHT-MODUS FORTSETZEN -->
+  <div id="resume" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="resume-title">
+    <div class="sheet">
+      <h2 id="resume-title">Nacht-Modus wurde unterbrochen</h2>
+      <p class="meta" id="resume-sub"></p>
+      <div class="row">
+        <button id="resume-stop" class="btn ghost" type="button">Beenden</button>
+        <button id="resume-go" class="btn primary" type="button">Fortsetzen</button>
+      </div>
+    </div>
+  </div>
+
   <!-- NACHT-BILDSCHIRM -->
   <div id="night" class="night" hidden>
-    <div id="night-banner" class="night-banner" hidden>App war im Hintergrund – nur der iPhone-Wecker klingelt sicher.</div>
+    <div id="night-banner" class="night-banner" hidden></div>
     <div id="night-clock" class="night-clock">--:--</div>
     <div id="night-sub" class="night-sub"></div>
     <div id="night-alarm" class="night-alarm" hidden>

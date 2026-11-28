@@ -6,7 +6,7 @@ export const TIPS = [
   { text: 'Helles Licht und Bildschirme spät am Abend verschieben das Einschlafen nach hinten. Die App rechnet deine gelernte Einschlafdauer schon mit ein.', source: 'Chang et al. 2015, PNAS' },
   { text: 'Koffein kann den Schlaf noch 6 Stunden später stören. Der letzte Kaffee also lieber am frühen Nachmittag.', source: 'Drake et al. 2013, Journal of Clinical Sleep Medicine' },
   { text: 'Ein kühles (etwa 16–19 °C), dunkles und ruhiges Schlafzimmer erleichtert den Tiefschlaf.', source: 'Okamoto-Mizuno & Mizuno 2012, Journal of Physiological Anthropology' },
-  { text: 'Schlummern kostet echten Schlaf. Wenn überhaupt, dann kurz – deshalb ist es hier auf 2-mal begrenzt.', source: 'Sundelin et al. 2023, Journal of Sleep Research' },
+  { text: 'Schlummern kostet echten Schlaf. Wenn überhaupt, dann kurz – deshalb ist es hier begrenzt.', source: 'Sundelin et al. 2023, Journal of Sleep Research' },
   { text: 'Liegst du lange wach, steh kurz auf und mach etwas Ruhiges bei wenig Licht. Geh erst wieder ins Bett, wenn du müde bist.', source: 'Stimuluskontrolle nach Bootzin, Standard der Insomnie-Therapie (KVT-I)' },
 ];
 

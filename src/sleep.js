@@ -21,14 +21,15 @@ const round1 = (x) => Math.round(x * 10) / 10;
 
 /**
  * Vorschläge für die Weckzeit: das späteste Zyklusende, das nicht nach `latest` liegt,
- * plus die zwei nächstfrüheren Zyklusenden.
+ * plus die zwei nächstfrüheren Zyklusenden. Mit `notBefore` fallen Zeiten in der Vergangenheit weg.
  */
-export function suggestWakeTimes({ bedtime, latest, latencyMin = 15, cycleMin = 90 }) {
+export function suggestWakeTimes({ bedtime, latest, latencyMin = 15, cycleMin = 90, notBefore = null }) {
   const onset = addMinutes(bedtime, latencyMin);
   const options = [];
   for (let n = 1; n <= 10; n++) {
     const wake = addMinutes(onset, n * cycleMin);
     if (wake.getTime() > latest.getTime()) break;
+    if (notBefore && wake.getTime() <= notBefore.getTime()) continue;
     options.push({ wake, cycles: n, sleepMin: n * cycleMin });
   }
   if (options.length === 0) {
