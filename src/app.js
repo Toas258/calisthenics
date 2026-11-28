@@ -1,8 +1,8 @@
 // Oberfläche: verbindet die Logik-Module mit der Seite.
 import { parseHHMM, formatHHMM, suggestWakeTimes, suggestBedtimes, addMinutes } from './sleep.js';
 import { LATENCY_PRESETS } from './learn.js';
-import { summary, localDate } from './stats.js';
-import { createStore, addPlan, pendingCheckin, recordCheckin, shouldJumpToCheckin } from './store.js';
+import { summary, localDate, efficiency, regularity, weeklyReport } from './stats.js';
+import { createStore, addPlan, addNight, pendingCheckin, recordCheckin, shouldJumpToCheckin } from './store.js';
 import { shortcutUrl } from './shortcut.js';
 import { nightPhase, sunriseColor, shouldOfferResume } from './night.js';
 import { createAlarmSound, unlockAudio, ensureRunning } from './audio.js';
@@ -11,7 +11,12 @@ import { tipForToday } from './tips.js';
 import { energyPhases, energyCurve, idealBedtime, wakeTarget, todaysWake } from './energy.js';
 import { TAGS, tagImpact } from './notes.js';
 import { dialSvg } from './dial.js';
-import { generateSound, encodeWav } from './sounds.js';
+import { SOUNDS, generateSound, encodeWav } from './sounds.js';
+import { WAKE_SOUNDS, generateWakeSound } from './chimes.js';
+import { sunTimes } from './sun.js';
+import { weatherUrl, parseWeather } from './weather.js';
+import { detectEvents, minuteLevels, smartWakeDue } from './nightlog.js';
+import * as media from './media.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -187,7 +192,69 @@ function renderToday() {
 
   renderTip();
   renderCheckin();
+  renderSky();
 }
+
+/* ---------- Sonne und Wetter ---------- */
+const WEATHER_MAX_AGE = 30 * 60_000;
+let weatherLoading = false;
+
+function renderSky() {
+  const loc = state.location;
+  $('#loc-btn').textContent = loc ? 'Standort aktualisieren' : 'Standort verwenden';
+  if (!loc) {
+    $('#sky-weather').innerHTML = '<span class="muted">Sonne und Wetter</span>';
+    $('#sky-rise').textContent = '–';
+    $('#sky-set').textContent = '–';
+    $('#sky-msg').textContent = 'Für Sonnenzeiten und Wetter brauche ich einmal deinen ungefähren Standort (auf etwa 1 km gerundet).';
+    return;
+  }
+  const now = new Date();
+  const sun = sunTimes(now, loc.lat, loc.lon);
+  $('#sky-rise').textContent = sun.sunrise ? formatHHMM(sun.sunrise) : '–';
+  $('#sky-set').textContent = sun.sunset ? formatHHMM(sun.sunset) : '–';
+  const w = state.weather;
+  if (w) {
+    const extra = [w.min != null && w.max != null ? `${w.min}° / ${w.max}°` : '', w.rainPct != null ? `Regen ${w.rainPct} %` : ''].filter(Boolean).join(' · ');
+    $('#sky-weather').innerHTML = `<span class="wx-icon" aria-hidden="true">${w.icon}</span><div><b>${w.tempC}°</b><small></small></div>`;
+    $('#sky-weather small').textContent = `${w.label}${extra ? ` · ${extra}` : ''}`;
+  } else {
+    $('#sky-weather').innerHTML = '<span class="muted">Wetter wird geladen …</span>';
+  }
+  const age = w ? now - new Date(w.fetchedAt) : Infinity;
+  let msg = '';
+  if (sun.sunrise && now < sun.sunrise) msg = `Tipp: Nach dem Aufstehen Tageslicht – Sonnenaufgang um ${formatHHMM(sun.sunrise)}.`;
+  if (w && age > WEATHER_MAX_AGE) msg = `Wetter von ${formatHHMM(new Date(w.fetchedAt))} Uhr${navigator.onLine ? '' : ' (offline)'}.`;
+  $('#sky-msg').textContent = msg;
+  if (age > WEATHER_MAX_AGE && navigator.onLine) loadWeather();
+}
+
+async function loadWeather() {
+  if (weatherLoading || !state.location) return;
+  weatherLoading = true;
+  try {
+    const res = await fetch(weatherUrl(state.location.lat, state.location.lon));
+    const w = res.ok ? parseWeather(await res.json(), new Date()) : null;
+    if (w) { state = { ...state, weather: w }; save(); }
+  } catch { /* offline: altes Wetter bleibt */ }
+  weatherLoading = false;
+  if (currentView === 'today' && state.weather) renderSky();
+}
+
+$('#loc-btn').addEventListener('click', () => {
+  if (!navigator.geolocation) { toast('Standort wird von diesem Browser nicht unterstützt.'); return; }
+  $('#loc-btn').disabled = true;
+  navigator.geolocation.getCurrentPosition((pos) => {
+    $('#loc-btn').disabled = false;
+    const r = (x) => Math.round(x * 100) / 100;
+    state = { ...state, location: { lat: r(pos.coords.latitude), lon: r(pos.coords.longitude) }, weather: null };
+    save();
+    renderSky();
+  }, () => {
+    $('#loc-btn').disabled = false;
+    toast('Standort nicht verfügbar – bitte in den Einstellungen erlauben.');
+  }, { maximumAge: 10 * 60_000, timeout: 15_000 });
+});
 
 function renderTip() {
   const t = tipForToday(localDate(new Date()), state.lastTipDate);
@@ -210,17 +277,32 @@ let ciLatency = LATENCY_PRESETS.normal;
 let ciTags = new Set();
 let ciDismissed = null;
 let ciJumpedFor = null;
+let ciWakes = 0;
+let ciWakeMin = 5;
 
 $('#ci-tags').replaceChildren(...TAGS.map((t) => {
   const b = document.createElement('button');
   b.type = 'button';
   b.dataset.tag = t.id;
   b.textContent = t.label;
+  b.title = t.hint;
   b.addEventListener('click', () => {
     if (ciTags.has(t.id)) ciTags.delete(t.id); else ciTags.add(t.id);
     b.classList.toggle('sel', ciTags.has(t.id));
+    $('#ci-tag-hint').textContent = ciTags.has(t.id) ? `${t.label}: ${t.hint}` : '';
   });
   return b;
+}));
+
+const selectChip = (group, attr, value) => $$(`${group} button`).forEach((x) => x.classList.toggle('sel', x.dataset[attr] === String(value)));
+$$('#ci-wakes button').forEach((b) => b.addEventListener('click', () => {
+  ciWakes = Number(b.dataset.n);
+  selectChip('#ci-wakes', 'n', ciWakes);
+  $('#ci-wakemin-row').hidden = ciWakes === 0;
+}));
+$$('#ci-wakemin button').forEach((b) => b.addEventListener('click', () => {
+  ciWakeMin = Number(b.dataset.m);
+  selectChip('#ci-wakemin', 'm', ciWakeMin);
 }));
 
 function renderCheckin() {
@@ -239,8 +321,16 @@ function renderCheckin() {
   $$('#ci-tags button').forEach((b) => b.classList.remove('sel'));
   $('#ci-min').value = '';
   $('#ci-error').textContent = '';
+  $('#ci-tag-hint').textContent = '';
+  ciWakes = 0;
+  ciWakeMin = 5;
+  selectChip('#ci-wakes', 'n', 0);
+  selectChip('#ci-wakemin', 'm', 5);
+  $('#ci-wakemin-row').hidden = true;
+  $('#ci-inbed').value = formatHHMM(new Date(p.bedtime));
+  $('#ci-up').value = formatHHMM(new Date(p.wake));
   $('#ci-wake').textContent = `Wecker ${formatHHMM(new Date(p.wake))}`;
-  $('#ci-lat-q').textContent = `Wie lange nach ${formatHHMM(new Date(p.bedtime))} Uhr bist du eingeschlafen?`;
+  $('#ci-lat-q').textContent = 'Wie lange hat das Einschlafen gedauert?';
   card.hidden = false;
 }
 
@@ -278,7 +368,17 @@ $('#ci-later').addEventListener('click', () => {
 $('#ci-save').addEventListener('click', () => {
   if (!ciPlan) return;
   if (!ciRating) { $('#ci-error').textContent = 'Wähle zuerst, wie fit du dich fühlst.'; return; }
-  state = recordCheckin(state, ciPlan.id, { rating: ciRating, latencyMin: ciLatency, tags: [...ciTags] }, new Date());
+  const planBed = new Date(ciPlan.bedtime);
+  const planWake = new Date(ciPlan.wake);
+  // Uhrzeiten auf die richtige Nacht beziehen: Bett rund um die geplante Bettzeit, Aufstehen danach.
+  const inBed = $('#ci-inbed').value ? parseHHMM($('#ci-inbed').value, new Date(planBed.getTime() - 12 * 3600_000)) : planBed;
+  const outOfBed = $('#ci-up').value ? parseHHMM($('#ci-up').value, inBed) : planWake;
+  const wakeMin = ciWakes ? ciWakeMin : 0;
+  if (addMinutes(inBed, ciLatency + wakeMin) >= planWake) {
+    $('#ci-error').textContent = 'Die Zeiten passen nicht zusammen – bitte „Ins Bett gegangen“ prüfen.';
+    return;
+  }
+  state = recordCheckin(state, ciPlan.id, { rating: ciRating, latencyMin: ciLatency, tags: [...ciTags], inBed, outOfBed, wakeCount: ciWakes, wakeMin }, new Date());
   save();
   $('#checkin').hidden = true;
   ciPlan = null;
@@ -317,6 +417,7 @@ function renderAlarm() {
   current = computePlan();
   const s = state.settings;
   renderWeek();
+  renderSetHint();
   if (!current) return;
   if (selected >= current.options.length) selected = 0;
   const opt = current.options[selected];
@@ -369,9 +470,29 @@ $('#set-alarm').addEventListener('click', () => {
   const opt = savePlan();
   if (!opt) return;
   const hhmm = formatHHMM(opt.wake);
-  toast(`Plan gespeichert: ${hhmm}. Kurzbefehle wird geöffnet …`);
-  window.location.href = shortcutUrl(state.settings.shortcutName, hhmm);
+  if (state.settings.useShortcut) {
+    toast(`Plan gespeichert: ${hhmm}. Kurzbefehle wird geöffnet …`);
+    window.location.href = shortcutUrl(state.settings.shortcutName, hhmm);
+    return;
+  }
+  $('#manual-time').textContent = hhmm;
+  $('#open-clock').hidden = !IOS;
+  $('#manual-sub').textContent = IOS
+    ? 'Der Plan ist gespeichert. Öffne die Uhr-App und stell dort einen Wecker auf diese Zeit. Danach kannst du die App schließen.'
+    : 'Der Plan ist gespeichert. Stell auf deinem Handy einen Wecker auf diese Zeit – oder starte hier den Nacht-Modus.';
+  $('#manual').hidden = false;
 });
+$('#manual-close').addEventListener('click', () => { $('#manual').hidden = true; showView('today'); });
+$('#open-clock').addEventListener('click', () => {
+  $('#manual').hidden = true;
+  window.location.href = 'clock-alarm://';
+});
+
+function renderSetHint() {
+  $('#set-hint').textContent = state.settings.useShortcut
+    ? 'Stellt über den Kurzbefehl den iPhone-Wecker. Danach kannst du die App schließen.'
+    : 'Speichert den Plan und zeigt dir die Zeit für die Uhr-App. Danach kannst du die App schließen.';
+}
 $('#plan-night').addEventListener('click', () => {
   const opt = savePlan();
   if (opt) startNight();
@@ -428,11 +549,29 @@ let soundType = null;
 let soundTimer = null;
 let soundEnd = 0;
 
+const SOUND_ICONS = {
+  regen: '<path d="M7 15a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17 8a3.5 3.5 0 0 1 0 7z"/><path d="M8 18l-1 2M12 18l-1 2M16 18l-1 2"/>',
+  meer: '<path d="M2 12c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2M2 17c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/>',
+  rauschen: '<path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/>',
+  feuer: '<path d="M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 0-7.5z"/><path d="M5 21l14-3M5 18l14 3"/>',
+  white: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.5"/><path d="M12 10.5c0-3 1-5 3-5M13.5 12c3 0 5 1 5 3M11 13.2c-2 2-4 2.5-5.5 1.5"/>',
+};
+$('#sounds').replaceChildren(...SOUNDS.map(({ id, label }) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'sound';
+  b.dataset.sound = id;
+  b.setAttribute('aria-pressed', 'false');
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SOUND_ICONS[id]}</svg>`;
+  b.append(label);
+  return b;
+}));
+
 function soundUrl(type) {
   if (!soundUrls[type]) {
     const rate = 22050;
-    const wav = encodeWav(generateSound(type, 24, rate, 7), rate);
-    soundUrls[type] = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+    const { left, right } = generateSound(type, 60, rate, 7);
+    soundUrls[type] = URL.createObjectURL(new Blob([encodeWav([left, right], rate)], { type: 'audio/wav' }));
   }
   return soundUrls[type];
 }
@@ -455,9 +594,10 @@ async function playSound(type) {
   }, 15_000);
   try {
     await player.play();
-    if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: `Wecker – ${type[0].toUpperCase()}${type.slice(1)}` });
+    if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: `Wecker – ${SOUNDS.find((s) => s.id === type)?.label || type}` });
   } catch {
     soundType = null;
+    clearInterval(soundTimer);
     toast('Wiedergabe wurde vom Browser blockiert. Bitte noch einmal tippen.');
   }
   renderSoundState();
@@ -502,7 +642,15 @@ $('#breathe-btn').addEventListener('click', () => {
 function renderSleep() {
   renderNightInfo();
   renderSoundState();
+  $('#rec-toggle').checked = state.settings.recordNight;
+  $('#rec-window').textContent = state.settings.windowMin;
 }
+
+function setSetting(key, value) {
+  state = { ...state, settings: { ...state.settings, [key]: value } };
+  save();
+}
+$('#rec-toggle').addEventListener('change', (e) => setSetting('recordNight', e.target.checked));
 
 /* ---------- Statistik ---------- */
 function renderStats() {
@@ -521,6 +669,18 @@ function renderStats() {
     + `Grundlage: ${state.entries.length} Morgen-Rückmeldung${state.entries.length === 1 ? '' : 'en'}.`;
   if (has) $('#chart').innerHTML = chartSvg(s.series, state.settings.goalMin);
 
+  const now = new Date();
+  const recent = state.entries.filter((e) => now - new Date(e.wake) < 14 * 86_400_000);
+  const effs = recent.map(efficiency).filter((v) => v !== null);
+  const eff = effs.length ? Math.round(effs.reduce((a, b) => a + b, 0) / effs.length) : null;
+  set('#s-eff', eff == null ? '–' : `${eff} %`);
+  $('#s-eff-sub').textContent = eff == null ? 'ab der nächsten Rückmeldung' : eff >= 85 ? 'gut (Ziel: über 85 %)' : 'Ziel: über 85 %';
+  const reg = regularity(state.entries.filter((e) => now - new Date(e.wake) < 30 * 86_400_000));
+  set('#s-reg', reg == null ? '–' : String(reg));
+  $('#s-reg-sub').textContent = reg == null ? 'ab 3 Nächten' : reg >= 80 ? 'sehr regelmäßig' : reg >= 60 ? 'ziemlich regelmäßig' : 'eher unregelmäßig';
+  renderWeekReport(now);
+  renderNights();
+
   const impact = tagImpact(state.entries);
   $('#impact-empty').hidden = impact.length > 0;
   $('#impact').replaceChildren(...impact.map((it) => {
@@ -529,12 +689,116 @@ function renderStats() {
     const w = Math.min(50, Math.abs(it.delta) * 12.5);
     const color = it.delta >= 0 ? 'var(--good)' : 'var(--bad)';
     const pos = it.delta >= 0 ? 'left:50%' : `left:${50 - w}%`;
-    li.innerHTML = `<span></span><b class="${cls}">${it.delta > 0 ? '+' : ''}${it.delta.toFixed(1).replace('.', ',')} Fitness</b>`
+    const effTxt = it.deltaEff == null ? '' : ` · ${it.deltaEff > 0 ? '+' : ''}${it.deltaEff} % Effizienz`;
+    li.innerHTML = `<span></span><b class="${cls}">${it.delta > 0 ? '+' : ''}${it.delta.toFixed(1).replace('.', ',')} Fitness<small class="muted">${effTxt}</small></b>`
       + `<span class="bar"><i style="${pos};width:${w}%;background:${color}"></i></span>`;
     li.firstChild.textContent = `${it.label} (${it.n} Nächte)`;
     return li;
   }));
 }
+
+function renderWeekReport(now) {
+  const { cur, prev } = weeklyReport(state.entries, now);
+  const ul = $('#week-report');
+  if (!cur) { ul.innerHTML = '<li><span class="muted">Diese Woche noch keine Nächte.</span></li>'; return; }
+  // [Name, Wert jetzt, Wert vorher, Format, höher ist besser?]
+  const rows = [
+    ['Schlaf pro Nacht', cur.sleepMin, prev?.sleepMin, fmtDur, true],
+    ['Schlafeffizienz', cur.eff, prev?.eff, (v) => `${v} %`, true],
+    ['Fitness am Morgen', cur.rating, prev?.rating, (v) => String(v).replace('.', ','), true],
+    ['Nachts wach', cur.wakeCount, prev?.wakeCount, (v) => `${String(v).replace('.', ',')}×`, false],
+  ];
+  ul.replaceChildren(...rows.filter(([, v]) => v != null).map(([name, v, p, f, higherBetter]) => {
+    const li = document.createElement('li');
+    let cmp = '<span class="same">–</span>';
+    if (p != null) {
+      const d = Math.round((v - p) * 10) / 10;
+      const good = d === 0 ? null : (d > 0) === higherBetter;
+      const cls = good === null ? 'same' : good ? 'up' : 'down';
+      const txt = d === 0 ? 'gleich' : `${d > 0 ? '▲' : '▼'} ${f(Math.abs(d))}`;
+      cmp = `<span class="${cls}">${txt}</span>`;
+    }
+    li.innerHTML = `<span></span><b>${f(v)}</b>${cmp}`;
+    li.firstChild.textContent = name;
+    return li;
+  }));
+  const li = document.createElement('li');
+  li.innerHTML = `<span class="muted small">${cur.n} Nächte diese Woche${prev ? `, ${prev.n} in der Vorwoche` : ''}</span>`;
+  ul.append(li);
+}
+
+const EVENT_NAMES = { schnarchen: 'Schnarchen', laut: 'Geräusch', unruhe: 'Unruhe' };
+const countEvents = (events) => events.reduce((m, e) => ({ ...m, [e.type]: (m[e.type] || 0) + 1 }), {});
+
+function renderNights() {
+  const list = [...state.nights].reverse();
+  $('#nights-empty').hidden = list.length > 0;
+  $('#nights').replaceChildren(...list.map((n) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    const start = new Date(n.start);
+    const c = countEvents(n.events);
+    const parts = Object.entries(EVENT_NAMES).filter(([k]) => c[k]).map(([k, name]) => `${c[k]}× ${name}`);
+    b.innerHTML = '<span><b></b><br><small></small></span><span class="chev" aria-hidden="true">›</span>';
+    b.querySelector('b').textContent = `${DAYS_LONG[start.getDay()]}, ${start.getDate()}. ${MONTHS[start.getMonth()]} · ${formatHHMM(start)}–${formatHHMM(new Date(n.end))}`;
+    b.querySelector('small').textContent = parts.length ? parts.join(' · ') : 'ruhige Nacht';
+    b.addEventListener('click', () => openNight(n));
+    li.append(b);
+    return li;
+  }));
+}
+
+function nightSvg(n) {
+  const W = 320, H = 120, top = 8, bottom = 18;
+  const pts = n.minutes;
+  if (pts.length < 2) return '';
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const dbs = pts.map((p) => p.db);
+  const lo = Math.min(...dbs), hi = Math.max(lo + 10, ...dbs);
+  const x = (t) => ((t - t0) / (t1 - t0)) * W;
+  const y = (db) => top + (1 - (db - lo) / (hi - lo)) * (H - top - bottom);
+  const line = `M ${pts.map((p) => `${x(p.t).toFixed(1)},${y(p.db).toFixed(1)}`).join(' L ')}`;
+  const colors = { schnarchen: 'var(--night)', laut: 'var(--bad)', unruhe: 'var(--mid)' };
+  const marks = n.events.map((e) => `<circle cx="${x(e.t).toFixed(1)}" cy="${H - bottom + 6}" r="3" fill="${colors[e.type]}"><title>${EVENT_NAMES[e.type]} ${formatHHMM(new Date(e.t))}</title></circle>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lautstärke in der Nacht">`
+    + `<path d="${line} L ${W},${H - bottom} L 0,${H - bottom} Z" fill="var(--night-soft)"/><path d="${line}" fill="none" stroke="var(--night)" stroke-width="1.5"/>`
+    + marks
+    + `<text x="0" y="${H - 1}" fill="var(--muted)" font-size="10">${formatHHMM(new Date(t0))}</text>`
+    + `<text x="${W}" y="${H - 1}" fill="var(--muted)" font-size="10" text-anchor="end">${formatHHMM(new Date(t1))}</text></svg>`;
+}
+
+async function openNight(n) {
+  const start = new Date(n.start);
+  $('#nv-title').textContent = `Nacht zum ${DAYS_LONG[new Date(n.end).getDay()]}`;
+  $('#nv-chart').innerHTML = nightSvg(n);
+  const c = countEvents(n.events);
+  const snoreMin = Math.round(n.events.filter((e) => e.type === 'schnarchen').reduce((s, e) => s + e.durS, 0) / 60);
+  $('#nv-sum').textContent = `${formatHHMM(start)}–${formatHHMM(new Date(n.end))} aufgenommen`
+    + (c.schnarchen ? ` · etwa ${Math.max(1, snoreMin)} min Schnarchen` : '')
+    + (n.smartWake ? ` · sanft geweckt um ${formatHHMM(new Date(n.smartWake))}` : '');
+  $('#nv-events').replaceChildren(...n.events.slice(0, 40).map((e) => {
+    const li = document.createElement('li');
+    li.textContent = `${formatHHMM(new Date(e.t))} ${EVENT_NAMES[e.type]}`;
+    return li;
+  }));
+  const box = $('#nv-clips');
+  box.replaceChildren();
+  $('#night-view').hidden = false;
+  const clips = await media.clipsFor(n.id);
+  for (const clip of clips) {
+    const p = document.createElement('p');
+    p.textContent = `Ausschnitt ${formatHHMM(new Date(clip.t))}`;
+    const a = document.createElement('audio');
+    a.controls = true;
+    a.src = URL.createObjectURL(clip.blob);
+    box.append(p, a);
+  }
+}
+$('#nv-close').addEventListener('click', () => {
+  $('#night-view').hidden = true;
+  $$('#nv-clips audio').forEach((a) => { a.pause(); URL.revokeObjectURL(a.src); });
+});
 
 $('#debt-reset').addEventListener('click', () => {
   state = { ...state, debtResetAt: new Date().toISOString() };
@@ -576,7 +840,99 @@ function chartSvg(series, goalMin) {
 }
 
 /* ---------- Nacht-Modus ---------- */
-const night = { active: false, wake: null, snoozes: 0, timer: null, sound: null, ctx: null, lock: null, wasHidden: false, ringing: false };
+const night = { active: false, wake: null, snoozes: 0, timer: null, sound: null, ctx: null, lock: null, wasHidden: false, ringing: false, rec: null };
+
+/** Weckklang als AudioBuffer: eigene Musik aus IndexedDB oder erzeugter Klang. */
+async function wakeBuffer(ctx, choice = state.settings.wakeSound) {
+  if (choice.startsWith('music:')) {
+    const item = await media.getMusic(choice.slice(6));
+    if (item) {
+      try { return await ctx.decodeAudioData(await item.blob.arrayBuffer()); } catch { /* Datei kaputt → Klang */ }
+    }
+    choice = 'schale';
+  }
+  const rate = 22050;
+  const id = WAKE_SOUNDS.some((w) => w.id === choice) ? choice : 'schale';
+  const samples = generateWakeSound(id, rate);
+  const buf = ctx.createBuffer(1, samples.length, rate);
+  buf.getChannelData(0).set(samples);
+  return buf;
+}
+
+/* Nacht-Aufnahme: 1 Lautstärke-Wert pro Sekunde, Ereignisse werden laufend erkannt. */
+async function startRecording() {
+  if (!navigator.mediaDevices?.getUserMedia || !night.ctx) { nightBanner('Aufnahme wird hier nicht unterstützt.'); return; }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch {
+    nightBanner('Mikrofon nicht erlaubt – Nacht wird ohne Aufnahme fortgesetzt.');
+    return;
+  }
+  if (!night.active) { stream.getTracks().forEach((t) => t.stop()); return; }
+  const source = night.ctx.createMediaStreamSource(stream);
+  const analyser = night.ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  source.connect(analyser);
+  const data = new Float32Array(analyser.fftSize);
+  const rec = { id: `n-${Date.now()}`, stream, source, analyser, samples: [], events: [], start: new Date(), clips: 0, clipBusy: false, smartWake: null };
+  night.rec = rec;
+  $('#night-rec').hidden = false;
+  rec.timer = setInterval(() => {
+    analyser.getFloatTimeDomainData(data);
+    let sum = 0;
+    for (const v of data) sum += v * v;
+    const db = Math.round((20 * Math.log10(Math.sqrt(sum / data.length) + 1e-6) + 100) * 10) / 10;
+    const t = Date.now();
+    rec.samples.push({ t, db });
+    if (rec.samples.length % 30 === 0) {
+      // die letzten 10 Minuten auswerten (für sanftes Wecken und Ausschnitte)
+      const recent = rec.samples.slice(-600);
+      const known = new Set(rec.events.map((e) => e.t));
+      const fresh = detectEvents(recent).filter((e) => !known.has(e.t) && e.t > t - 60_000);
+      rec.events.push(...fresh);
+      if (fresh.length && state.settings.saveClips) saveClip(rec);
+    }
+  }, 1000);
+}
+
+function saveClip(rec) {
+  if (rec.clipBusy || rec.clips >= 10 || typeof MediaRecorder === 'undefined') return;
+  let mr;
+  try { mr = new MediaRecorder(rec.stream); } catch { return; }
+  rec.clipBusy = true;
+  const chunks = [];
+  const t = Date.now();
+  mr.ondataavailable = (e) => chunks.push(e.data);
+  mr.onstop = () => {
+    rec.clipBusy = false;
+    if (!chunks.length) return;
+    rec.clips++;
+    media.addClip({ nightId: rec.id, t, blob: new Blob(chunks, { type: mr.mimeType }) }).catch(() => {});
+  };
+  mr.start();
+  setTimeout(() => { if (mr.state !== 'inactive') mr.stop(); }, 10_000);
+}
+
+function stopRecording() {
+  const rec = night.rec;
+  if (!rec) return;
+  night.rec = null;
+  clearInterval(rec.timer);
+  rec.stream.getTracks().forEach((t) => t.stop());
+  try { rec.source.disconnect(); } catch { /* egal */ }
+  $('#night-rec').hidden = true;
+  if (rec.samples.length < 600) return; // unter 10 Minuten lohnt sich nicht
+  state = addNight(state, {
+    id: rec.id,
+    start: rec.start.toISOString(),
+    end: new Date().toISOString(),
+    minutes: minuteLevels(rec.samples),
+    events: detectEvents(rec.samples),
+    smartWake: rec.smartWake,
+  });
+  save();
+}
 
 function nextPlan() {
   const now = Date.now();
@@ -591,7 +947,7 @@ function renderNightInfo() {
     : 'Wähle zuerst unter „Wecker“ eine Weckzeit.';
   $('#night-start').disabled = !p;
   $('#night-hint').textContent = IOS
-    ? 'Die App muss dafür offen bleiben. Der iPhone-Wecker aus „Wecker stellen“ bleibt als Sicherung bestehen.'
+    ? 'Die App muss offen bleiben, Handy ans Ladekabel, „Automatische Sperre“ auf „Nie“. Stell zur Sicherheit zusätzlich einen iPhone-Wecker auf die späteste Zeit.'
     : 'Auf diesem Gerät weckt nur der Nacht-Modus: Fenster offen lassen und Lautsprecher anlassen.';
 }
 
@@ -635,7 +991,10 @@ function startNight(resume = null) {
   if (Ctx) {
     night.ctx = night.ctx || new Ctx();
     unlockAudio(night.ctx);
-    night.sound = createAlarmSound(night.ctx);
+    night.sound = createAlarmSound(night.ctx); // Ersatz, bis der Weckklang bereit ist
+    wakeBuffer(night.ctx).then((buf) => {
+      if (night.active && !night.ringing) night.sound = createAlarmSound(night.ctx, buf);
+    }).catch(() => {});
   }
   Object.assign(night, {
     active: true,
@@ -650,6 +1009,7 @@ function startNight(resume = null) {
   $('#night-alarm').hidden = true;
   document.documentElement.requestFullscreen?.().catch(() => {});
   requestWakeLock();
+  if (state.settings.recordNight && !night.rec) startRecording();
   tickNight();
   night.timer = setInterval(tickNight, 1000);
 }
@@ -657,6 +1017,14 @@ function startNight(resume = null) {
 function tickNight() {
   if (!night.active) return;
   const now = new Date();
+  // Sanftes Weckfenster: bei Unruhe kurz vor dem Wecker (leichter Schlaf) jetzt wecken.
+  const rec = night.rec;
+  if (rec && !rec.smartWake && night.snoozes === 0 && now < night.wake
+    && smartWakeDue({ events: rec.events, wake: night.wake, windowMin: state.settings.windowMin, now })) {
+    rec.smartWake = now.toISOString();
+    night.wake = now;
+    persistNight();
+  }
   const { phase, progress } = nightPhase(now, night.wake, state.settings.windowMin);
   const el = $('#night');
   el.style.backgroundColor = sunriseColor(progress);
@@ -683,6 +1051,7 @@ function tickNight() {
 function stopNight() {
   night.active = false;
   persistNight();
+  stopRecording();
   clearInterval(night.timer);
   night.sound?.stop();
   night.ringing = false;
@@ -753,7 +1122,72 @@ function renderSettings() {
   form.latencyMin.value = s.latencyMin;
   form.cycleMin.value = s.cycleMin;
   $('#guide-name').textContent = s.shortcutName;
+  $('#use-shortcut').checked = s.useShortcut;
+  $('#save-clips').checked = s.saveClips;
+  renderWakeSounds();
 }
+
+async function renderWakeSounds() {
+  const music = await media.listMusic();
+  const sel = $('#wake-sound');
+  const opts = [
+    ...WAKE_SOUNDS.map((w) => [w.id, w.label]),
+    ...music.map((m) => [`music:${m.id}`, `♪ ${m.name}`]),
+  ];
+  sel.replaceChildren(...opts.map(([value, label]) => new Option(label, value)));
+  sel.value = opts.some(([v]) => v === state.settings.wakeSound) ? state.settings.wakeSound : 'schale';
+  $('#music-list').replaceChildren(...music.map((m) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span></span><button class="btn small ghost" type="button">Löschen</button>';
+    li.firstChild.textContent = `♪ ${m.name}`;
+    li.lastChild.addEventListener('click', async () => {
+      await media.deleteMusic(m.id).catch(() => {});
+      if (state.settings.wakeSound === `music:${m.id}`) setSetting('wakeSound', 'schale');
+      renderWakeSounds();
+    });
+    return li;
+  }));
+}
+
+$('#wake-sound').addEventListener('change', (e) => { setSetting('wakeSound', e.target.value); stopPreview(); });
+$('#use-shortcut').addEventListener('change', (e) => setSetting('useShortcut', e.target.checked));
+$('#save-clips').addEventListener('change', (e) => setSetting('saveClips', e.target.checked));
+
+let preview = null;
+function stopPreview() {
+  preview?.stop();
+  preview = null;
+  $('#wake-preview').textContent = 'Anhören';
+}
+$('#wake-preview').addEventListener('click', async () => {
+  if (preview) { stopPreview(); return; }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* egal */ }
+  night.ctx = night.ctx || new Ctx();
+  unlockAudio(night.ctx);
+  $('#wake-preview').textContent = 'Stopp';
+  const buf = await wakeBuffer(night.ctx, $('#wake-sound').value);
+  if ($('#wake-preview').textContent !== 'Stopp') return;
+  preview = createAlarmSound(night.ctx, buf);
+  preview.start(3); // in der Vorschau schnell laut
+  setTimeout(() => { if (preview) stopPreview(); }, 20_000);
+});
+
+$('#music-add').addEventListener('click', () => $('#music-file').click());
+$('#music-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const item = await media.addMusic(file);
+    setSetting('wakeSound', `music:${item.id}`);
+    toast(`„${item.name}“ ist jetzt dein Weckklang.`);
+  } catch {
+    toast('Die Datei konnte nicht gespeichert werden.');
+  }
+  renderWakeSounds();
+});
 
 const num = (v, lo, hi, fallback) => {
   const x = Number(v);
@@ -824,9 +1258,8 @@ function checkResume() {
 }
 
 /* ---------- Start ---------- */
-// Auf dem iPhone würde der Nacht-Modus ohne Kurzbefehl keinen sicheren Wecker stellen.
-$('#plan-night').hidden = IOS;
 checkResume();
+media.pruneClips(7).catch(() => {});
 initLatest();
 showView('today');
 if (!storageOk) toast('Speichern ist in diesem Browser blockiert – Daten gehen beim Schließen verloren.', 6000);

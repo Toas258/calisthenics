@@ -38,20 +38,53 @@
           <button type="button" data-r="4"><b>4</b></button>
           <button type="button" data-r="5"><b>5</b><small>fit</small></button>
         </div>
+        <div class="times">
+          <label><span>Ins Bett gegangen</span><input id="ci-inbed" type="time"></label>
+          <label><span>Aufgestanden</span><input id="ci-up" type="time"></label>
+        </div>
         <div class="q" id="ci-lat-q">Wie schnell bist du eingeschlafen?</div>
         <div class="chips left" id="ci-latency">
-          <button type="button" data-l="schnell">schnell</button>
-          <button type="button" data-l="normal" class="sel">normal</button>
-          <button type="button" data-l="lang">lang</button>
+          <button type="button" data-l="schnell">schnell<small>~5 min</small></button>
+          <button type="button" data-l="normal" class="sel">normal<small>~15 min</small></button>
+          <button type="button" data-l="lang">lang<small>30+ min</small></button>
           <label class="mini-field"><input id="ci-min" type="number" min="0" max="180" inputmode="numeric" placeholder="Min" aria-label="Minuten genau"></label>
         </div>
-        <div class="q">Was war gestern? <span class="muted">(optional)</span></div>
+        <div class="q">Wie oft warst du nachts wach?</div>
+        <div class="chips left" id="ci-wakes">
+          <button type="button" data-n="0" class="sel">gar nicht</button>
+          <button type="button" data-n="1">1×</button>
+          <button type="button" data-n="2">2×</button>
+          <button type="button" data-n="3">3× oder öfter</button>
+        </div>
+        <div id="ci-wakemin-row" hidden>
+          <div class="q">Wie lange insgesamt wach?</div>
+          <div class="chips left" id="ci-wakemin">
+            <button type="button" data-m="5" class="sel">kurz (~5 min)</button>
+            <button type="button" data-m="15">~15 min</button>
+            <button type="button" data-m="30">30 min oder mehr</button>
+          </div>
+        </div>
+        <div class="q">Gab es gestern etwas Besonderes? <span class="muted">(optional, mehrere möglich)</span></div>
+        <p class="muted small q-help">Tippe an, was zutrifft. Nach ein paar Nächten zeigt dir die Statistik, was deinen Schlaf besser oder schlechter macht.</p>
         <div class="chips left" id="ci-tags"></div>
+        <p class="muted small" id="ci-tag-hint"></p>
         <div class="row">
           <button id="ci-later" class="btn ghost" type="button">Später</button>
           <button id="ci-save" class="btn primary" type="button">Speichern</button>
         </div>
         <p id="ci-error" class="error" role="alert"></p>
+      </div>
+
+      <div class="card sky" id="sky">
+        <div class="sky-row">
+          <div class="sky-weather" id="sky-weather"></div>
+          <div class="sky-sun">
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M5.6 8.6 3.5 6.5M18.4 8.6l2.1-2.1M2 16h20M7 16a5 5 0 0 1 10 0M9 20h6"/></svg><b id="sky-rise">–</b></span>
+            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9V6M5.6 8.6 3.5 6.5M18.4 8.6l2.1-2.1M2 16h20M7 16a5 5 0 0 1 10 0M9 20h6M10 4l2 2 2-2"/></svg><b id="sky-set">–</b></span>
+          </div>
+        </div>
+        <p class="muted small" id="sky-msg"></p>
+        <button id="loc-btn" class="btn small ghost" type="button">Standort verwenden</button>
       </div>
 
       <div class="card">
@@ -107,8 +140,8 @@
       </div>
 
       <button id="set-alarm" class="btn primary big" type="button">Wecker stellen</button>
-      <p class="hint">Stellt über den Kurzbefehl den iPhone-Wecker. Danach kannst du die App schließen.</p>
-      <button id="plan-night" class="btn ghost" type="button">Stattdessen Nacht-Modus mit dieser Zeit</button>
+      <p class="hint" id="set-hint"></p>
+      <button id="plan-night" class="btn ghost" type="button">Nacht-Modus mit dieser Zeit starten</button>
 
       <div class="card">
         <div class="card-head"><h2>Wochenplan</h2><span class="muted small">feste Aufstehzeiten</span></div>
@@ -131,14 +164,7 @@
     <section id="view-sleep" class="view" aria-label="Einschlafen">
       <div class="card">
         <div class="card-head"><h2>Geräusche</h2><span class="muted small" id="sound-status"></span></div>
-        <div class="sounds" id="sounds">
-          <button type="button" class="sound" data-sound="regen" aria-pressed="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17 8a3.5 3.5 0 0 1 0 7z"/><path d="M8 18l-1 2M12 18l-1 2M16 18l-1 2"/></svg>Regen</button>
-          <button type="button" class="sound" data-sound="meer" aria-pressed="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2M2 17c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/></svg>Meer</button>
-          <button type="button" class="sound" data-sound="rauschen" aria-pressed="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2l2-6 3 12 3-9 2 6 2-3h4"/></svg>Rauschen</button>
-        </div>
+        <div class="sounds" id="sounds"></div>
         <label class="slider">
           <span>Aus nach <b id="timer-label">30 min</b></span>
           <input id="timer" type="range" min="10" max="90" step="5" value="30">
@@ -155,7 +181,9 @@
 
       <div class="card">
         <div class="card-head"><h2>Nacht-Modus</h2></div>
-        <p class="muted">Bildschirm bleibt an, wird vor dem Wecken langsam hell wie ein Sonnenaufgang. Danach ein leiser Ton, der lauter wird.</p>
+        <p class="muted">Bildschirm bleibt an, wird vor dem Wecken langsam hell wie ein Sonnenaufgang. Danach dein Weckklang, der langsam lauter wird.</p>
+        <label class="switch"><input type="checkbox" id="rec-toggle"><span>Nacht aufnehmen (Mikrofon)</span></label>
+        <p class="muted small">Erkennt Schnarchen, Geräusche und Unruhe. Bist du kurz vor dem Wecker unruhig (leichter Schlaf), weckt die App bis zu <b id="rec-window">20</b> Minuten früher. Alles bleibt auf dem Gerät. Handy ans Ladekabel.</p>
         <p class="small" id="night-info"></p>
         <button id="night-start" class="btn" type="button">Nacht-Modus starten</button>
         <p class="muted small" id="night-hint"></p>
@@ -171,6 +199,12 @@
           <div class="tile"><span>Ø 30 Tage</span><b id="s-avg30">–</b></div>
           <div class="tile"><span>Schlafschuld</span><b id="s-debt">–</b></div>
           <div class="tile"><span>Schwankung</span><b id="s-sd">–</b><small>Aufstehzeit</small></div>
+          <div class="tile"><span>Schlafeffizienz</span><b id="s-eff">–</b><small id="s-eff-sub">Schlaf / Zeit im Bett</small></div>
+          <div class="tile"><span>Regelmäßigkeit</span><b id="s-reg">–</b><small id="s-reg-sub">von 100</small></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Wochenbericht</h2><span class="muted small">gegenüber Vorwoche</span></div>
+          <ul id="week-report" class="report"></ul>
         </div>
         <div class="card">
           <div class="card-head"><h2>Letzte 30 Nächte</h2></div>
@@ -180,7 +214,12 @@
         <div class="card">
           <div class="card-head"><h2>Was deinen Schlaf beeinflusst</h2></div>
           <ul id="impact" class="impact"></ul>
-          <p id="impact-empty" class="muted small">Markiere morgens, was am Vortag los war (Kaffee, Sport …). Ab 3 Nächten pro Notiz siehst du hier, wie sie deine Fitness verändert.</p>
+          <p id="impact-empty" class="muted small">Markiere morgens, was am Vortag besonders war (Kaffee, Sport …). Ab 3 Nächten pro Notiz siehst du hier, wie sie deine Fitness verändert.</p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Aufgenommene Nächte</h2></div>
+          <ul id="nights" class="nights"></ul>
+          <p id="nights-empty" class="muted small">Schalte unter „Einschlafen“ „Nacht aufnehmen“ ein. Dann siehst du hier Lautstärke, Schnarchen und Unruhe jeder Nacht.</p>
         </div>
         <div class="tile wide"><span>Social Jetlag</span><b id="s-sj">–</b><small>Wochenende gegenüber Werktagen</small></div>
       </div>
@@ -203,8 +242,30 @@
         <label class="field"><span>Zykluslänge (gelernt)</span><input name="cycleMin" type="number" min="80" max="110" step="0.1"></label>
       </form>
 
+      <div class="card">
+        <div class="card-head"><h2>Weckklang</h2></div>
+        <p class="muted small">Spielt im Nacht-Modus (App bleibt offen). Er beginnt leise und wird über 3 Minuten lauter.</p>
+        <div class="wake-pick">
+          <select id="wake-sound" aria-label="Weckklang"></select>
+          <button id="wake-preview" class="btn small" type="button">Anhören</button>
+        </div>
+        <div class="q">Eigene Musik</div>
+        <ul id="music-list" class="music-list"></ul>
+        <button id="music-add" class="btn small ghost" type="button">Musikdatei hinzufügen</button>
+        <input id="music-file" type="file" accept="audio/*" hidden>
+        <p class="muted small">Zum Beispiel ein Lied, das du selbst als Datei hast (MP3, M4A). Gekaufte Apple-Music-Titel gehen nicht, da sie geschützt sind.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Wecker auf dem iPhone</h2></div>
+        <label class="switch"><input type="checkbox" id="use-shortcut"><span>Kurzbefehl verwenden</span></label>
+        <p class="muted small">Aus: „Wecker stellen“ zeigt die Zeit groß an und öffnet die Uhr-App. Dort stellst du sie selbst ein. An: Der Kurzbefehl trägt sie automatisch ein (einmal einrichten, siehe unten).</p>
+        <label class="switch"><input type="checkbox" id="save-clips"><span>Bei Nacht-Aufnahme kurze Ausschnitte speichern</span></label>
+        <p class="muted small">Bis zu 10 Ausschnitte à 10 Sekunden pro Nacht, nach 7 Tagen automatisch gelöscht.</p>
+      </div>
+
       <details class="card guide">
-        <summary>Kurzbefehl einrichten (einmalig)</summary>
+        <summary>Kurzbefehl einrichten (optional)</summary>
         <ol>
           <li>Öffne die <b>Kurzbefehle</b>-App und tippe auf <b>+</b>.</li>
           <li>Nenne den Kurzbefehl genau <b id="guide-name">Wecker stellen</b>.</li>
@@ -267,11 +328,37 @@
     </div>
   </div>
 
+  <!-- WECKER OHNE KURZBEFEHL -->
+  <div id="manual" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="manual-title">
+    <div class="sheet center">
+      <h2 id="manual-title">Stell deinen Wecker auf</h2>
+      <div class="manual-time" id="manual-time">--:--</div>
+      <p class="muted" id="manual-sub">Der Plan ist gespeichert. Öffne die Uhr-App und stell dort einen Wecker auf diese Zeit.</p>
+      <div class="row">
+        <button id="manual-close" class="btn ghost" type="button">Fertig</button>
+        <button id="open-clock" class="btn primary" type="button">Uhr-App öffnen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NACHT-ANSICHT -->
+  <div id="night-view" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="nv-title">
+    <div class="sheet">
+      <div class="card-head"><h2 id="nv-title">Nacht</h2><button id="nv-close" class="icon-btn" type="button" aria-label="Schließen">×</button></div>
+      <div id="nv-chart" class="chart"></div>
+      <p class="muted small" id="nv-sum"></p>
+      <ul id="nv-events" class="nv-events"></ul>
+      <div id="nv-clips"></div>
+      <p class="muted small">Schätzung über Geräusche – keine Messung der Schlafphasen.</p>
+    </div>
+  </div>
+
   <!-- NACHT-BILDSCHIRM -->
   <div id="night" class="night" hidden>
     <div id="night-banner" class="night-banner" hidden></div>
     <div id="night-clock" class="night-clock">--:--</div>
     <div id="night-sub" class="night-sub"></div>
+    <div id="night-rec" class="night-rec" hidden>● Aufnahme läuft</div>
     <div id="night-alarm" class="night-alarm" hidden>
       <button id="night-snooze" class="btn big" type="button">Schlummern</button>
       <button id="night-off" class="btn big primary" type="button">Aus</button>

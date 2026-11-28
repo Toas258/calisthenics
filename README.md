@@ -6,33 +6,36 @@ Ein privater Wecker, der dich am Ende eines Schlafzyklus weckt statt mitten im T
 
 Die App hat vier Bereiche unten. Die Einstellungen öffnest du über das Zahnrad oben rechts.
 
-1. **Heute:** Morgens fragt eine Karte kurz, wie fit du bist und wie schnell du eingeschlafen bist. Außerdem kannst du Schlafnotizen setzen, zum Beispiel „Kaffee spät“, „Sport“ oder „Alkohol“. Darunter siehst du:
-   - deine **Energie-Kurve** für heute mit Morgen-Tief, Vormittags-Hoch, Mittagstief, Abend-Hoch und Bett-Fenster (die Kurve ist eine Schätzung),
-   - die Schlafschuld,
-   - die ideale Bettzeit,
-   - den nächsten Wecker.
+1. **Heute:**
+   - **Schlaf-Tagebuch** am Morgen:
+     - wann du ins Bett gegangen und aufgestanden bist,
+     - wie schnell du eingeschlafen bist,
+     - wie oft und wie lange du nachts wach warst,
+     - wie fit du bist,
+     - ob es gestern etwas Besonderes gab, zum Beispiel „Kaffee nach 14 Uhr“, „Sport“ oder „Anderer Schlafort“.
+   - **Sonne und Wetter**: Sonnenauf- und -untergang werden offline aus deinem Standort berechnet. Das Wetter kommt von Open-Meteo, mit dem Standort auf etwa 1 km gerundet.
+   - **Energie-Kurve** für heute (Schätzung), Schlafschuld, ideale Bettzeit, nächster Wecker.
 2. **Wecker:**
    - Die Schlafuhr zeigt den Bogen von Bett bis Wecken mit den Zyklusgrenzen.
-   - Gib ein, wann du spätestens aufstehen musst. Die App schlägt die beste Weckzeit am Ende eines Zyklus vor, dazu frühere Alternativen.
-   - Im **Wochenplan** legst du für jeden Wochentag eine übliche Aufstehzeit fest. Sie wird dann vorbelegt.
-   - **„Wecker stellen“** öffnet den Kurzbefehl, und der stellt einen normalen iPhone-Wecker. Danach kannst du die App schließen und zum Beispiel YouTube schauen.
+   - Die App schlägt die beste Weckzeit am Ende eines Zyklus vor. Im **Wochenplan** legst du übliche Aufstehzeiten fest.
+   - **„Wecker stellen“** speichert den Plan und zeigt die Zeit groß an, mit dem Knopf „Uhr-App öffnen“. Dort stellst du den iPhone-Wecker ein.
+   - Wenn du willst, erledigt das ein Kurzbefehl automatisch. Er ist optional und wird unten erklärt.
 3. **Einschlafen:**
-   - Geräusche (Regen, Meer, Rauschen) mit Timer,
-   - eine Atemübung (4 s ein, 6 s aus),
-   - der Nacht-Modus.
+   - Geräusche: Regen, Meer, Rauschen, Lagerfeuer und White Noise, in Stereo und mit Timer.
+   - Eine Atemübung (4 s ein, 6 s aus).
+   - Der **Nacht-Modus**, auf Wunsch **mit Aufnahme**.
 4. **Statistik:**
-   - Schlafdauer,
-   - Schlafschuld, die du zurücksetzen kannst,
-   - wie stark deine Aufstehzeit schwankt,
-   - Social Jetlag,
-   - die letzten 30 Nächte,
-   - **„Was deinen Schlaf beeinflusst“**: Sobald eine Notiz in 3 Nächten vorkommt, zeigt die App, wie sie sich auf deine Fitness auswirkt.
+   - Schlafdauer, Schlafschuld, **Schlafeffizienz** (Schlaf geteilt durch die Zeit im Bett, Ziel über 85 %) und **Regelmäßigkeit** (0–100).
+   - Ein **Wochenbericht** im Vergleich zur Vorwoche.
+   - **„Was deinen Schlaf beeinflusst“**: die Wirkung jeder Notiz auf Fitness und Effizienz, sobald sie in 3 Nächten vorkommt.
+   - **Aufgenommene Nächte** mit Lautstärke-Kurve, Schnarchen, Geräuschen, Unruhe und Ausschnitten zum Anhören.
 5. **Lernen:** Aus den Morgen-Rückmeldungen lernt die App deine Einschlafdauer und deine Zykluslänge (80–110 Minuten).
-6. **Nacht-Modus (optional, nicht auf dem iPhone):** Das Gerät muss dafür offen bleiben, zum Beispiel der Mini-PC.
-   - Der Bildschirm bleibt an.
-   - Vor der Weckzeit wird er langsam hell wie ein Sonnenaufgang.
-   - Dann beginnt ein leiser Ton, der über 3 Minuten lauter wird.
-   - Schlummern geht höchstens 2-mal.
+6. **Nacht-Modus** (iPhone und Mini-PC): Die App bleibt offen, das Handy liegt am Ladekabel.
+   - Vor der Weckzeit wird der Bildschirm langsam hell wie ein Sonnenaufgang.
+   - Dann spielt dein **Weckklang**: Klangschale, Glockenspiel, Vogelmorgen, Harfe, sanfte Wellen oder **eigene Musik**. Er wird über 3 Minuten lauter.
+   - Mit Aufnahme erkennt die App Schnarchen, Geräusche und Unruhe. Bist du kurz vor dem Wecker unruhig, also eher im leichten Schlaf, weckt sie bis zu 20 Minuten früher.
+   - Das ist eine Schätzung über Geräusche, keine Messung der Schlafphasen.
+   - Auf dem iPhone: „Automatische Sperre“ auf „Nie“ stellen und zur Sicherheit zusätzlich einen Wecker in der Uhr-App auf die späteste Zeit stellen.
 
 ## Auf dem iPhone installieren
 
@@ -40,7 +43,10 @@ Die App hat vier Bereiche unten. Die Einstellungen öffnest du über das Zahnrad
 2. Tippe auf **Teilen** und dann auf **„Zum Home-Bildschirm“**.
 3. Starte „Wecker“ vom Home-Bildschirm. Ab jetzt funktioniert die App auch offline.
 
-## Kurzbefehl einrichten (einmalig)
+## Kurzbefehl einrichten (optional)
+
+Der Kurzbefehl ist nicht nötig. Er trägt die Weckzeit nur automatisch in die Uhr-App ein, damit du sie nicht abtippen musst. Wenn du ihn nutzen willst, schalte ihn in den Einstellungen unter „Kurzbefehl verwenden“ ein.
+
 
 1. Öffne die **Kurzbefehle**-App und tippe auf **+**.
 2. Nenne den Kurzbefehl genau **Wecker stellen**. Den Namen kannst du in den Einstellungen der App ändern.
@@ -65,9 +71,8 @@ Ohne Server kann die App keine Mitteilungen schicken. Stattdessen richtest du in
 
 1. Öffne https://toas258.github.io/wecker/ in Chrome oder Edge.
 2. Installiere die App über das Installieren-Symbol in der Adressleiste.
-3. Wähle unter **Wecker** die Zeit aus und tippe auf **„Stattdessen Nacht-Modus mit dieser Zeit“**. Der Lautsprecher muss an sein.
+3. Wähle unter **Wecker** die Zeit aus und tippe auf **„Nacht-Modus mit dieser Zeit starten“**. Der Lautsprecher muss an sein.
 
-Auf dem iPhone ist dieser Knopf ausgeblendet, denn dort klingelt nur der iPhone-Wecker sicher.
 
 ## Sicherung
 

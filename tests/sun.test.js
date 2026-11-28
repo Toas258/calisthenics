@@ -23,3 +23,9 @@ test('polar day and night give null', () => {
   assert.deepEqual(sunTimes(new Date(Date.UTC(2026, 5, 21, 12)), 78, 15), { sunrise: null, sunset: null });
   assert.deepEqual(sunTimes(new Date(Date.UTC(2026, 11, 21, 12)), 78, 15), { sunrise: null, sunset: null });
 });
+
+test('sun times belong to the requested day', () => {
+  const s = sunTimes(new Date(Date.UTC(2026, 10, 28, 12)), 52.52, 13.405);
+  assert.equal(s.sunrise.getUTCDate(), 28);
+  assert.equal(s.sunset.getUTCDate(), 28);
+});

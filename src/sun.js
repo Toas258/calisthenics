@@ -6,7 +6,8 @@ const fromJulian = (j) => new Date(Math.round((j - 2440587.5) * 86_400_000));
 /** Liefert {sunrise, sunset} als Date für den Tag von `date`, oder null bei Polartag/-nacht. */
 export function sunTimes(date, lat, lon) {
   const noon = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12);
-  const n = Math.ceil(toJulian(noon) - 2451545.0 + 0.0008);
+  // Mittag UTC liegt genau auf einem ganzen Julianischen Tag; runden, nicht aufrunden (sonst Folgetag).
+  const n = Math.round(toJulian(noon) - 2451545.0 + 0.0008);
   const jStar = n - lon / 360;
   const M = (357.5291 + 0.98560028 * jStar) % 360;
   const C = 1.9148 * Math.sin(M * RAD) + 0.02 * Math.sin(2 * M * RAD) + 0.0003 * Math.sin(3 * M * RAD);
