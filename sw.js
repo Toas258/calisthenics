@@ -1,5 +1,5 @@
 // Service Worker: macht die App offline nutzbar (Cache zuerst, Update im Hintergrund).
-const CACHE = 'wecker-v4';
+const CACHE = 'wecker-v5';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/sleep.js', 'src/learn.js', 'src/stats.js', 'src/store.js',

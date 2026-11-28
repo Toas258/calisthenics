@@ -18,7 +18,7 @@ Die App hat vier Bereiche unten. Die Einstellungen öffnest du über das Zahnrad
 2. **Wecker:**
    - Die Schlafuhr zeigt den Bogen von Bett bis Wecken mit den Zyklusgrenzen.
    - Die App schlägt die beste Weckzeit am Ende eines Zyklus vor. Im **Wochenplan** legst du übliche Aufstehzeiten fest.
-   - **„Wecker stellen“** speichert den Plan und zeigt die Zeit groß an, mit dem Knopf „Uhr-App öffnen“. Dort stellst du den iPhone-Wecker ein.
+   - **„Wecker stellen“** speichert den Plan und zeigt die Zeit groß an, Den iPhone-Wecker stellst du dann selbst in der Uhr-App – oder per Knopf **„Mit Kurzbefehl stellen“**.
    - Wenn du willst, erledigt das ein Kurzbefehl automatisch. Er ist optional und wird unten erklärt.
 3. **Einschlafen:**
    - Geräusche: Regen, Meer, Rauschen, Lagerfeuer und White Noise, in Stereo und mit Timer.
@@ -50,11 +50,14 @@ Der Kurzbefehl ist nicht nötig. Er trägt die Weckzeit nur automatisch in die U
 
 1. Öffne die **Kurzbefehle**-App und tippe auf **+**.
 2. Nenne den Kurzbefehl genau **Wecker stellen**. Den Namen kannst du in den Einstellungen der App ändern.
-3. **Alte Wecker ausschalten**, damit beim Neu-Planen nicht der alte Wecker klingelt: Füge die Aktion **„Alle Wecker abrufen“** hinzu, mit dem Filter **Bezeichnung ist Schlafzyklus**.
-4. Füge darunter **„Mit jedem wiederholen“** hinzu und darin **„Wecker umschalten“**: **Wiederholungsobjekt** → **Aus**.
-5. Füge nach der Wiederholung die Aktion **„Wecker erstellen“** hinzu. Tippe auf die Uhrzeit und wähle **„Kurzbefehleingabe“**. Als Bezeichnung wählst du **Schlafzyklus**.
-6. Öffne die Details des Kurzbefehls (ⓘ) und stelle **„Eingabe empfangen“** auf **Text**.
-7. Tippe einmal in der App auf „Wecker stellen“ und erlaube die Anfrage von iOS. Prüfe danach in der Uhr-App, ob der Wecker zur richtigen Zeit an ist.
+3. Füge die Aktion **„Wecker suchen“** hinzu, mit dem Filter **Beschreibung ist Schlafzyklus**.
+4. Füge direkt darunter **„Wecker löschen“** hinzu. Dort muss das blaue **Wecker** stehen (das Ergebnis der Suche), kein fester Wecker aus der Liste. Alle Aktionen gehören in **denselben** Kurzbefehl.
+5. Füge darunter **„Neuer Wecker“** hinzu. Tippe auf die Uhrzeit und wähle **„Kurzbefehleingabe“**. Als Name trägst du **Schlafzyklus** ein.
+6. Oben erscheint dann automatisch „… von Nirgendwo erhalten“. Das bleibt so; **Text** muss angehakt sein.
+7. Schalte in der App unter Einstellungen **„Kurzbefehl verwenden“** ein, tippe auf „Wecker stellen“ und erlaube die Anfrage von iOS. In der Uhr-App sollte genau ein Wecker „Schlafzyklus“ stehen.
+8. Damit iOS beim Löschen nicht jedes Mal nachfragt: iPhone-Einstellungen → Apps → Kurzbefehle → Erweitert → **„Löschen ohne Bestätigung erlauben“**.
+
+Mit ▶ in der Kurzbefehle-App kannst du nicht testen, weil dabei keine Uhrzeit mitkommt.
 
 Die Namen der Aktionen können je nach iOS-Version leicht abweichen. Gib in der Aktionssuche einfach „Wecker“ ein.
 

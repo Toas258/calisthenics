@@ -478,15 +478,20 @@ $('#set-alarm').addEventListener('click', () => {
   }
   $('#manual-time').textContent = hhmm;
   $('#open-clock').hidden = !IOS;
+  $('#open-clock').dataset.hhmm = hhmm;
   $('#manual-sub').textContent = IOS
-    ? 'Der Plan ist gespeichert. Öffne die Uhr-App und stell dort einen Wecker auf diese Zeit. Danach kannst du die App schließen.'
+    ? 'Der Plan ist gespeichert. Stell in der Uhr-App einen Wecker auf diese Zeit – oder lass das deinen Kurzbefehl „' + state.settings.shortcutName + '“ erledigen.'
     : 'Der Plan ist gespeichert. Stell auf deinem Handy einen Wecker auf diese Zeit – oder starte hier den Nacht-Modus.';
   $('#manual').hidden = false;
 });
 $('#manual-close').addEventListener('click', () => { $('#manual').hidden = true; showView('today'); });
+// iOS hat keine verlässliche Adresse, um die Uhr-App zu öffnen. Stattdessen: Kurzbefehl starten und ab jetzt immer nutzen.
 $('#open-clock').addEventListener('click', () => {
   $('#manual').hidden = true;
-  window.location.href = 'clock-alarm://';
+  setSetting('useShortcut', true);
+  $('#use-shortcut').checked = true;
+  renderSetHint();
+  window.location.href = shortcutUrl(state.settings.shortcutName, $('#open-clock').dataset.hhmm);
 });
 
 function renderSetHint() {
