@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Wecker">
+  <title>Wecker</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <!-- PLANEN -->
+    <section id="view-plan" class="view active" aria-labelledby="t-plan">
+      <h1 id="t-plan" class="title">Wecker</h1>
+
+      <div class="card">
+        <label class="field">
+          <span>Spätestens aufstehen</span>
+          <input id="latest" type="time" value="07:00" required>
+        </label>
+        <div class="field">
+          <span>Ins Bett</span>
+          <div class="seg" role="radiogroup" aria-label="Ins Bett">
+            <button type="button" role="radio" aria-checked="true" data-bed="now">Jetzt</button>
+            <button type="button" role="radio" aria-checked="false" data-bed="time">Uhrzeit</button>
+          </div>
+        </div>
+        <label class="field" id="bed-field" hidden>
+          <span>Ich gehe ins Bett um</span>
+          <input id="bedtime" type="time" value="23:00">
+        </label>
+      </div>
+
+      <div class="card result" aria-live="polite">
+        <div class="result-label">Beste Weckzeit</div>
+        <div id="best-time" class="big-time">--:--</div>
+        <div id="best-meta" class="meta"></div>
+        <p id="too-short" class="note" hidden>Weniger als ein Zyklus – ich wecke dich zur spätesten Zeit.</p>
+        <div id="alts" class="chips" aria-label="Alternativen"></div>
+      </div>
+
+      <p id="learned" class="learned"></p>
+
+      <button id="set-alarm" class="btn primary" type="button">Wecker stellen</button>
+      <p class="hint">Öffnet die Kurzbefehle-App und stellt den iPhone-Wecker. Danach kannst du die App schließen.</p>
+      <button id="plan-night" class="btn ghost" type="button">Stattdessen Nacht-Modus mit dieser Zeit</button>
+
+      <details class="card bedtimes">
+        <summary>Wann sollte ich ins Bett?</summary>
+        <ul id="bedtime-list"></ul>
+      </details>
+
+      <div id="tip" class="tip" hidden>
+        <p id="tip-text"></p>
+        <small id="tip-source"></small>
+        <button id="tip-close" class="icon-btn" type="button" aria-label="Hinweis ausblenden">×</button>
+      </div>
+    </section>
+
+    <!-- ÜBERBLICK -->
+    <section id="view-stats" class="view" aria-labelledby="t-stats">
+      <h1 id="t-stats" class="title">Überblick</h1>
+      <p id="stats-empty" class="empty">Noch keine Nächte – nach der ersten Morgen-Rückmeldung siehst du hier deine Werte.</p>
+      <div id="stats-body">
+        <div class="tiles">
+          <div class="tile"><span>Ø 7 Tage</span><b id="s-avg7">–</b></div>
+          <div class="tile"><span>Ø 30 Tage</span><b id="s-avg30">–</b></div>
+          <div class="tile"><span>Schlafschuld (7 T)</span><b id="s-debt">–</b></div>
+          <div class="tile"><span>Schwankung Aufstehzeit</span><b id="s-sd">–</b></div>
+          <div class="tile wide"><span>Social Jetlag (Wochenende vs. Werktage)</span><b id="s-sj">–</b></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Letzte 30 Nächte</div>
+          <div id="chart" class="chart"></div>
+          <div class="legend"><span><i class="dot r1"></i>müde</span><span><i class="dot r3"></i>okay</span><span><i class="dot r5"></i>fit</span><span><i class="dash"></i>Ziel</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Was die App über dich gelernt hat</div>
+        <p id="s-learned" class="meta"></p>
+      </div>
+    </section>
+
+    <!-- NACHT -->
+    <section id="view-night" class="view" aria-labelledby="t-night">
+      <h1 id="t-night" class="title">Nacht-Modus</h1>
+      <div class="card">
+        <p>Für den Mini-PC oder das iPhone am Ladekabel: Der Bildschirm bleibt an. Vor der Weckzeit wird er langsam hell wie ein Sonnenaufgang, dann beginnt ein leiser Ton, der langsam lauter wird.</p>
+        <p class="meta" id="night-info"></p>
+      </div>
+      <button id="night-start" class="btn primary" type="button">Nacht-Modus starten</button>
+      <p class="hint">Auf dem iPhone muss die App dafür offen bleiben. Der iPhone-Wecker bleibt als Sicherung bestehen.</p>
+    </section>
+
+    <!-- EINSTELLUNGEN -->
+    <section id="view-settings" class="view" aria-labelledby="t-settings">
+      <h1 id="t-settings" class="title">Einstellungen</h1>
+      <form id="settings-form" class="card" novalidate>
+        <label class="field"><span>Schlafziel (Stunden)</span><input name="goalH" type="number" min="4" max="12" step="0.25"></label>
+        <label class="field"><span>Sonnenaufgang vor dem Wecken (Min)</span><input name="windowMin" type="number" min="0" max="60" step="1"></label>
+        <label class="field"><span>Schlummern (Min)</span><input name="snoozeMin" type="number" min="1" max="30" step="1"></label>
+        <label class="field"><span>Schlummern höchstens</span><input name="maxSnooze" type="number" min="0" max="5" step="1"></label>
+        <label class="field"><span>Name des Kurzbefehls</span><input name="shortcutName" type="text" autocomplete="off"></label>
+        <label class="field"><span>Einschlafdauer (gelernt, Min)</span><input name="latencyMin" type="number" min="0" max="90" step="1"></label>
+        <label class="field"><span>Zykluslänge (gelernt, Min)</span><input name="cycleMin" type="number" min="80" max="110" step="0.1"></label>
+      </form>
+
+      <details class="card guide" open>
+        <summary>Kurzbefehl einrichten (einmalig)</summary>
+        <ol>
+          <li>Öffne die <b>Kurzbefehle</b>-App und tippe auf <b>+</b>.</li>
+          <li>Nenne den Kurzbefehl genau <b id="guide-name">Wecker stellen</b>.</li>
+          <li>Füge die Aktion <b>„Wecker erstellen“</b> hinzu. Tippe auf die Uhrzeit und wähle <b>„Kurzbefehleingabe“</b>. Als Bezeichnung: <b>Schlafzyklus</b>.</li>
+          <li>Öffne die Details des Kurzbefehls (ⓘ) und stelle <b>„Eingabe empfangen“</b> auf <b>Text</b>.</li>
+          <li>Teste es einmal mit „Wecker stellen“ in dieser App. Beim ersten Mal fragt iOS nach einer Erlaubnis – erlauben.</li>
+        </ol>
+        <p class="meta">Alte „Schlafzyklus“-Wecker kannst du in der Uhr-App ausschalten oder löschen.</p>
+      </details>
+
+      <div class="card">
+        <div class="card-title">Sicherung</div>
+        <p class="meta">Deine Daten liegen nur auf diesem Gerät. Exportiere sie ab und zu als Datei.</p>
+        <div class="row">
+          <button id="export" class="btn" type="button">Exportieren</button>
+          <button id="import" class="btn" type="button">Importieren</button>
+          <input id="import-file" type="file" accept="application/json,.json" hidden>
+        </div>
+        <p id="import-msg" class="note" role="status"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="Bereiche">
+    <button type="button" data-view="plan" class="active" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M5 3 2 6M19 3l3 3"/></svg>Planen
+    </button>
+    <button type="button" data-view="stats">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Überblick
+    </button>
+    <button type="button" data-view="night">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>Nacht
+    </button>
+    <button type="button" data-view="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Einstellungen
+    </button>
+  </nav>
+
+  <!-- MORGEN-RÜCKMELDUNG -->
+  <div id="checkin" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="ci-title">
+    <div class="sheet">
+      <h2 id="ci-title">Guten Morgen!</h2>
+      <p class="meta" id="ci-sub"></p>
+      <div class="q">Wie fit fühlst du dich?</div>
+      <div class="rating" id="ci-rating">
+        <button type="button" data-r="1">1<small>sehr müde</small></button>
+        <button type="button" data-r="2">2</button>
+        <button type="button" data-r="3">3<small>okay</small></button>
+        <button type="button" data-r="4">4</button>
+        <button type="button" data-r="5">5<small>topfit</small></button>
+      </div>
+      <div class="q">Wie schnell bist du eingeschlafen?</div>
+      <div class="chips" id="ci-latency">
+        <button type="button" data-l="schnell">schnell <small>~5 min</small></button>
+        <button type="button" data-l="normal" class="sel">normal <small>~15 min</small></button>
+        <button type="button" data-l="lang">lang <small>~35 min</small></button>
+      </div>
+      <label class="field inline"><span>oder genau (Min)</span><input id="ci-min" type="number" min="0" max="180" inputmode="numeric"></label>
+      <div class="row">
+        <button id="ci-later" class="btn ghost" type="button">Später</button>
+        <button id="ci-save" class="btn primary" type="button" disabled>Speichern</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NACHT-BILDSCHIRM -->
+  <div id="night" class="night" hidden>
+    <div id="night-banner" class="night-banner" hidden>App war im Hintergrund – nur der iPhone-Wecker klingelt sicher.</div>
+    <div id="night-clock" class="night-clock">--:--</div>
+    <div id="night-sub" class="night-sub"></div>
+    <div id="night-alarm" class="night-alarm" hidden>
+      <button id="night-snooze" class="btn big" type="button">Schlummern</button>
+      <button id="night-off" class="btn big primary" type="button">Aus</button>
+    </div>
+    <button id="night-exit" class="night-exit" type="button">Gedrückt halten zum Beenden</button>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

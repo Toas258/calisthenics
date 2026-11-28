@@ -80,7 +80,8 @@ export function addPlan(state, { bedtime, onset, wake, latest }, now) {
   };
   return {
     ...state,
-    plans: [...state.plans, plan].slice(-200),
+    // Ein neuer Plan ersetzt noch nicht abgelaufene, unbewertete Pläne.
+    plans: [...state.plans.filter((p) => p.rated || new Date(p.wake) <= now), plan].slice(-200),
     lastWakeByWeekday: { ...state.lastWakeByWeekday, [latest.getDay()]: formatHHMM(latest) },
   };
 }

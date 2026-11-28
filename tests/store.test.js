@@ -80,7 +80,7 @@ test('pendingCheckin window', () => {
 
 test('pendingCheckin picks newest unrated', () => {
   let st = addPlan(defaultState(), { bedtime: d(28, 22, 0), onset: d(28, 22, 15), wake: d(29, 5, 0), latest: d(29, 5, 0) }, d(28, 22, 0));
-  st = addPlan(st, { bedtime: d(28, 23, 0), onset: d(28, 23, 15), wake: d(29, 6, 0), latest: d(29, 6, 0) }, d(28, 23, 0));
+  st = addPlan(st, { bedtime: d(29, 5, 10), onset: d(29, 5, 25), wake: d(29, 6, 0), latest: d(29, 6, 0) }, d(29, 5, 10));
   assert.equal(pendingCheckin(st, d(29, 7, 0)).id, st.plans[1].id);
 });
 
@@ -91,4 +91,11 @@ test('recordCheckin learns latency and stores entry', () => {
   assert.equal(st.settings.latencyMin, 21);
   assert.equal(st.plans[0].rated, true);
   assert.deepEqual(st.entries, [{ planId: id, onset: d(28, 23, 35).toISOString(), wake: d(29, 6, 0).toISOString(), rating: 4, latencyMin: 35 }]);
+});
+
+test('addPlan replaces unrated future plans', () => {
+  let st = addPlan(defaultState(), { bedtime: d(28, 22, 0), onset: d(28, 22, 15), wake: d(29, 6, 15), latest: d(29, 7, 0) }, d(28, 22, 0));
+  st = addPlan(st, { bedtime: d(28, 23, 0), onset: d(28, 23, 15), wake: d(29, 6, 45), latest: d(29, 7, 0) }, d(28, 23, 0));
+  assert.equal(st.plans.length, 1);
+  assert.equal(st.plans[0].wake, d(29, 6, 45).toISOString());
 });
