@@ -42,10 +42,19 @@ function cleanSession(s) {
   if (!s || typeof s !== 'object' || typeof s.id !== 'string' || Number.isNaN(Date.parse(s.date)) || !Array.isArray(s.items)) return null;
   const items = s.items
     .filter((it) => it && getPath(it.pathId) && Number.isInteger(it.levelIdx) && Array.isArray(it.sets))
-    .map((it) => ({ pathId: it.pathId, levelIdx: clampLevel(getPath(it.pathId), it.levelIdx), sets: it.sets.filter((x) => isNum(x) && x >= 0), hold: !!it.hold }))
+    .map((it) => {
+      const p = getPath(it.pathId);
+      const levelIdx = clampLevel(p, it.levelIdx);
+      return { pathId: it.pathId, levelIdx, sets: it.sets.filter((x) => isNum(x) && x >= 0), hold: p.levels[levelIdx].type === 'hold' };
+    })
     .filter((it) => it.sets.length);
   if (!items.length) return null;
   return { id: s.id, date: new Date(s.date).toISOString(), minutes: isNum(s.minutes) ? s.minutes : 0, items };
+}
+
+function uniqueIds(sessions) {
+  const seen = new Set();
+  return sessions.filter((s) => (seen.has(s.id) ? false : seen.add(s.id)));
 }
 
 function normalize(raw) {
@@ -53,7 +62,7 @@ function normalize(raw) {
     version: 1,
     settings: cleanSettings(raw.settings),
     levels: cleanLevels(raw.levels),
-    sessions: Array.isArray(raw.sessions) ? raw.sessions.map(cleanSession).filter(Boolean).slice(-MAX_SESSIONS) : [],
+    sessions: Array.isArray(raw.sessions) ? uniqueIds(raw.sessions.map(cleanSession).filter(Boolean)).slice(-MAX_SESSIONS) : [],
   };
 }
 
@@ -105,10 +114,12 @@ export function addSession(state, { minutes, items }, now) {
   for (const it of clean) {
     const p = getPath(it.pathId);
     const verdict = evaluate(p.levels[it.levelIdx], it.sets);
-    if (verdict === 'up' && it.levelIdx < p.levels.length - 1) {
+    // Nur die gespeicherte Stufe zählt: Wer leichter trainiert, verliert nichts.
+    const cur = clampLevel(p, levels[it.pathId]);
+    if (verdict === 'up' && it.levelIdx >= cur && it.levelIdx < p.levels.length - 1) {
       levels[it.pathId] = it.levelIdx + 1;
       changes.push({ pathId: it.pathId, from: it.levelIdx, to: it.levelIdx + 1, dir: 'up' });
-    } else if (verdict === 'down' && it.levelIdx > 0) {
+    } else if (verdict === 'down' && it.levelIdx === cur && it.levelIdx > 0) {
       changes.push({ pathId: it.pathId, from: it.levelIdx, to: it.levelIdx - 1, dir: 'down' });
     }
   }

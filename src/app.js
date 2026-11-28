@@ -158,7 +158,7 @@ function openPath(id) {
   $('#ps-levels').innerHTML = p.levels.map((l, i) => `<li class="${i === cur ? 'cur' : ''}">
     <div class="lv-head"><span class="lv-name">${i + 1}. ${esc(l.name)}</span>${i === cur ? '<span class="pill">Aktuell</span>' : `<button type="button" class="link" data-lv="${i}">Wählen</button>`}</div>
     <div class="lv-how">${esc(l.how)}</div>
-    <div class="muted small">Aufstieg: in mindestens 2 Sätzen je ${l.goal}${unit(l)}</div>
+    <div class="muted small">Aufstieg: jeder Satz ${l.goal}${unit(l)} (mindestens 2 Sätze)</div>
     <ul class="lv-cues">${l.cues.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></li>`).join('');
   $('#path-sheet').hidden = false;
 }
@@ -227,6 +227,7 @@ function unlockAudio() {
 }
 function beep(times = 1, freq = 880) {
   if (state.settings.sound && actx) {
+    if (actx.state !== 'running') actx.resume().catch(() => {});
     for (let i = 0; i < times; i++) {
       const t = actx.currentTime + i * 0.22;
       const o = actx.createOscillator();
@@ -253,6 +254,33 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------- Training ---------- */
 let run = null;
+const RUN_KEY = 'calisthenics.run';
+
+function persistRun() {
+  try {
+    localStorage.setItem(RUN_KEY, JSON.stringify({ startedAt: run.startedAt, planned: run.w.minutes, items: [...run.results.values()] }));
+  } catch { /* egal */ }
+}
+function clearPersistedRun() {
+  try { localStorage.removeItem(RUN_KEY); } catch { /* egal */ }
+}
+function trainedMinutes(startedAt, planned) {
+  // Wanduhr-Zeit, aber höchstens doppelt so lang wie geplant (App offen liegen gelassen).
+  return Math.max(1, Math.min(planned * 2, Math.round((Date.now() - startedAt) / 60_000)));
+}
+/** Ein unterbrochenes Training (App wurde beendet) beim nächsten Start nachträglich speichern. */
+function recoverRun() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(RUN_KEY)); } catch { saved = null; }
+  clearPersistedRun();
+  if (!saved || !Array.isArray(saved.items) || !saved.items.length || !Number.isFinite(saved.startedAt)) return;
+  const items = saved.items.filter((it) => it && getPath(it.pathId) && Number.isInteger(it.levelIdx) && Array.isArray(it.sets));
+  if (!items.length) return;
+  const res = addSession(state, { minutes: Number.isFinite(saved.planned) ? saved.planned : 10, items }, new Date(saved.startedAt));
+  state = res.state;
+  save();
+  toast('Dein unterbrochenes Training wurde gespeichert.');
+}
 
 function buildSteps(w) {
   const steps = [];
@@ -342,7 +370,8 @@ function renderSet() {
   $('#set-target').innerHTML = `Ziel: <b>${l.min}–${l.goal}${unit(l)}</b> · Aufstieg: jeder Satz ${l.goal}${unit(l)}`;
   const done = run.results.get(resultKey(b))?.sets || [];
   const prev = done.length ? done[done.length - 1] : lastBest(b.pathId, b.levelIdx);
-  run.count = prev !== null && prev !== undefined ? Math.min(prev, l.goal) : l.min;
+  // Höchstens knapp unter dem Ziel vorbelegen: Für den Aufstieg tippst du selbst auf +.
+  run.count = prev !== null && prev !== undefined ? Math.max(l.min, Math.min(prev, l.goal - 1)) : l.min;
   if (l.type === 'hold' && !done.length) run.count = 0;
   $('#hold-box').hidden = l.type !== 'hold';
   $('#hold-time').textContent = '0 s';
@@ -365,6 +394,7 @@ function stopHold(record) {
   if (record) { run.count = sec; showCount(); }
 }
 $('#hold-btn').addEventListener('click', () => {
+  unlockAudio();
   if (run.holdStart) { stopHold(true); return; }
   run.holdStart = Date.now();
   run.holdGoalBeeped = false;
@@ -372,6 +402,7 @@ $('#hold-btn').addEventListener('click', () => {
 });
 
 $('#set-done').addEventListener('click', () => {
+  unlockAudio();
   if (run.holdStart) stopHold(true);
   const b = run.w.blocks[run.steps[run.i].bi];
   if (run.count > 0) {
@@ -379,6 +410,7 @@ $('#set-done').addEventListener('click', () => {
     const r = run.results.get(key) || { pathId: b.pathId, levelIdx: b.levelIdx, sets: [] };
     r.sets.push(run.count);
     run.results.set(key, r);
+    persistRun();
   }
   next();
 });
@@ -410,7 +442,7 @@ $('#warm-skip').addEventListener('click', () => {
   next();
 });
 $('#rest-more').addEventListener('click', () => { run.phaseEnd += 15_000; tick(); });
-$('#rest-skip').addEventListener('click', () => next());
+$('#rest-skip').addEventListener('click', () => { unlockAudio(); next(); });
 
 function tick() {
   if (!run) return;
@@ -439,16 +471,19 @@ function finish() {
   run.tick = null;
   stopHold(false);
   const items = [...run.results.values()];
-  const minutes = Math.max(1, Math.round((Date.now() - run.startedAt) / 60_000));
+  const minutes = trainedMinutes(run.startedAt, run.w.minutes);
+  clearPersistedRun();
   showPhase('done');
   $('#run-clock').textContent = fmtClock((Date.now() - run.startedAt) / 1000);
   $('#run-pos').textContent = 'Fertig';
   $('#run-bar').style.width = '100%';
   if (!items.length) {
+    $('#done-title').textContent = 'Training beendet';
     $('#done-sum').textContent = 'Kein Satz eingetragen – es wurde nichts gespeichert.';
     $('#done-changes').innerHTML = '';
     return;
   }
+  $('#done-title').textContent = 'Stark gemacht!';
   const res = addSession(state, { minutes, items }, new Date());
   state = res.state;
   save();
@@ -468,6 +503,7 @@ function finish() {
 const blockLevelOf = (it) => getPath(it.pathId).levels[it.levelIdx];
 
 function closeRun() {
+  clearPersistedRun();
   if (run?.tick) clearInterval(run.tick);
   run = null;
   $('#run').hidden = true;
@@ -481,7 +517,7 @@ $('#run-close').addEventListener('click', () => {
   if (!run) return;
   if (!run.tick) { closeRun(); return; }
   const any = run.results.size > 0;
-  if (!confirm(any ? 'Training beenden? Deine bisherigen Sätze werden gespeichert.' : 'Training abbrechen?')) return;
+  if (!confirm(any ? 'Training beenden? Deine abgeschlossenen Sätze werden gespeichert, der aktuelle Satz nicht.' : 'Training abbrechen?')) return;
   if (any) finish();
   else closeRun();
 });
@@ -550,6 +586,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- Start ---------- */
+recoverRun();
 showView('today');
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

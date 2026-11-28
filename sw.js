@@ -7,7 +7,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,11 +24,16 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const hit = await cache.match(e.request, { ignoreSearch: true });
-      const net = fetch(e.request)
+      // Am HTTP-Cache vorbei, damit nach einem Update keine alten und neuen Dateien gemischt werden.
+      const net = fetch(e.request, { cache: 'no-cache' })
         .then((res) => { if (res.ok) cache.put(e.request, res.clone()); return res; })
         .catch(() => null);
       if (hit) { e.waitUntil(net); return hit; }
-      return (await net) || (await cache.match('index.html')) || Response.error();
+      const res = await net;
+      if (res) return res;
+      // Offline-Fallback nur für Seitenaufrufe, nie für Skripte.
+      if (e.request.mode === 'navigate') return (await cache.match('index.html')) || Response.error();
+      return Response.error();
     }),
   );
 });

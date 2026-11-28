@@ -71,3 +71,24 @@ test('setLevel clamps, deleteSession removes', () => {
   st = deleteSession(st, st.sessions[0].id);
   assert.equal(st.sessions.length, 0);
 });
+
+test('training an easier level never lowers the saved level', () => {
+  const lvl = getPath('push').levels[3];
+  const st = { ...defaultState(), levels: { push: 5 } };
+  const { state, changes } = addSession(st, { minutes: 10, items: [{ pathId: 'push', levelIdx: 3, sets: [lvl.goal, lvl.goal] }] }, now);
+  assert.equal(state.levels.push, 5);
+  assert.deepEqual(changes, []);
+});
+
+test('import takes the hold flag from the catalog and drops duplicate ids', () => {
+  const store = createStore(mem());
+  const d = now.toISOString();
+  const raw = { version: 1, settings: {}, levels: {}, sessions: [
+    { id: 'a', date: d, minutes: 5, items: [{ pathId: 'push', levelIdx: 0, sets: [10], hold: true }, { pathId: 'core', levelIdx: 0, sets: [30] }] },
+    { id: 'a', date: d, minutes: 5, items: [{ pathId: 'push', levelIdx: 0, sets: [5] }] },
+  ] };
+  const st = store.importJson(JSON.stringify(raw));
+  assert.equal(st.sessions.length, 1);
+  assert.equal(st.sessions[0].items[0].hold, false);
+  assert.equal(st.sessions[0].items[1].hold, true);
+});
