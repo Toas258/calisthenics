@@ -54,3 +54,24 @@ test('a level beyond the path is clamped', () => {
   const push = w.blocks.find((b) => b.pathId === 'push');
   assert.equal(push.levelIdx, getPath('push').levels.length - 1);
 });
+
+test('adjust adds sets and shortens rests after easy workouts', () => {
+  const base = buildWorkout({ minutes: 10, focus: 'ganz', paths, levels: {}, day: 0 });
+  const easy = buildWorkout({ minutes: 10, focus: 'ganz', paths, levels: {}, day: 0, adjust: { setDelta: 1, restDelta: -15 } });
+  assert.equal(easy.blocks[0].sets, base.blocks[0].sets + 1);
+  assert.equal(easy.blocks[0].rest, base.blocks[0].rest - 15);
+  const hard = buildWorkout({ minutes: 5, focus: 'ganz', paths, levels: {}, day: 0, adjust: { setDelta: -1, restDelta: 15 } });
+  assert.ok(hard.blocks.every((b) => b.sets >= 1));
+});
+
+test('a hard rating never drops below 2 sets when the plan has 2, so level-ups stay possible', () => {
+  const hard = buildWorkout({ minutes: 10, focus: 'ganz', paths, levels: {}, day: 0, adjust: { setDelta: -1, restDelta: 15 } });
+  assert.ok(hard.blocks.every((b) => b.sets >= 2));
+});
+
+test('an easy rating does not push the workout past its time', () => {
+  for (const minutes of [5, 10, 20, 30]) {
+    const w = buildWorkout({ minutes, focus: 'ganz', paths, levels: {}, day: 0, adjust: { setDelta: 1, restDelta: -15 } });
+    assert.ok(estimateSec(w) <= minutes * 60 + 30, `${minutes} min: ${estimateSec(w)}`);
+  }
+});

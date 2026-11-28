@@ -9,11 +9,17 @@ Eine private Trainings-App für Übungen mit dem eigenen Körpergewicht. Sie eig
    - **10, 20 oder 30 Minuten**
    - Dazu einen Schwerpunkt: Ganzkörper, Oberkörper oder Beine & Rumpf.
 
-   Die App stellt das Training passend zusammen und wechselt die Übungen von Mal zu Mal. Der Ring zeigt dein Wochenziel, die Flamme zeigt, wie viele Tage am Stück du trainiert hast.
-2. **Training:** Pro Satz siehst du die Übung, eine kurze Anleitung und den Zielbereich, zum Beispiel 8–20.
+   Die App stellt das Training passend zusammen und wechselt die Übungen von Mal zu Mal. Der Ring zeigt dein Wochenziel, die Flamme zeigt, wie viele Tage am Stück du trainiert hast. Darunter steht, wie viele Wochen in Folge du dein Wochenziel geschafft hast. Alle 4 geschafften Wochen bekommst du einen Schutz 🛡️, der eine verpasste Woche überbrückt.
+
+   Außerdem gibt es **30-Tage-Challenges** für Liegestütze, Kniebeugen und Rumpf. Jeden Tag ein bisschen mehr; verpasste Tage brechen nichts ab.
+2. **Training:** Pro Satz siehst du die Übung als animierte Figur, eine kurze Anleitung und den Zielbereich, zum Beispiel 8–20.
    - Du trägst ein, wie viele Wiederholungen du geschafft hast.
    - Bei Halte-Übungen startest du die Stoppuhr.
    - Danach läuft die Pause mit einem Ton am Ende.
+   - Eine Sprachansage sagt Übung, Satz und Pause an.
+   - **Liegestütz-Zähler** (ab dem klassischen Liegestütz): Leg das Handy unter dein Gesicht. Die Frontkamera erkennt, wann dein Gesicht näher kommt, und zählt mit. Das läuft komplett auf dem Handy, es wird nichts aufgenommen oder gesendet. Ohne Kamera tippst du stattdessen unten mit der Nase auf den Bildschirm.
+   - Ab 10 Minuten gibt es am Ende 2 Minuten Dehnen.
+   - Am Schluss siehst du neue Stufen, Rekorde und Erfolge. Mit „Wie war's?“ passt die App das nächste Training an: zu schwer heißt ein Satz weniger und mehr Pause, zu leicht heißt kürzere Pausen und irgendwann ein Satz mehr.
    - „Leichter“ und „Schwerer“ wechseln die Stufe sofort, „Übung überspringen“ springt zur nächsten Übung.
    - Der Bildschirm bleibt während des Trainings an.
 3. **Übungen:** Neun Übungsreihen, jede mit 4–8 Stufen von leicht bis schwer:
@@ -22,9 +28,11 @@ Eine private Trainings-App für Übungen mit dem eigenen Körpergewicht. Sie eig
    - Rumpf, seitlicher Rumpf
    - Handstand
 
-   Zu jeder Stufe gibt es eine Anleitung und Technik-Tipps. Wenn du in mindestens 2 Sätzen jeweils die obere Zahl schaffst, steigst du automatisch eine Stufe auf. War eine Stufe viel zu schwer, schlägt die App eine leichtere vor. Du kannst jede Stufe auch selbst wählen.
+   Zu jeder Stufe gibt es eine animierte Figur, eine Anleitung und Technik-Tipps. Ein Balken zeigt, wie viel dir noch zur nächsten Stufe fehlt. Mit dem **Max-Test** prüfst du ab und zu, wie viele saubere Wiederholungen du am Stück schaffst. Wenn du in mindestens 2 Sätzen jeweils die obere Zahl schaffst, steigst du automatisch eine Stufe auf. War eine Stufe viel zu schwer, schlägt die App eine leichtere vor. Du kannst jede Stufe auch selbst wählen.
 4. **Fortschritt:**
    - Trainings, Wiederholungen, Haltezeit und Minuten insgesamt
+   - 21 Erfolge zum Freischalten
+   - deine Max-Tests im Verlauf
    - ein Kalender der letzten 12 Wochen
    - Wiederholungen pro Woche
    - deine aktuelle Stufe mit Rekord pro Übung
@@ -32,7 +40,9 @@ Eine private Trainings-App für Übungen mit dem eigenen Körpergewicht. Sie eig
 5. **Einstellungen** (Zahnrad):
    - Ausstattung: Klimmzugstange, Barren oder Stühle für Dips. Ohne Stange gibt es Rudern am Tisch oder an der Tür.
    - Wochenziel
-   - Ton und Vibration
+   - Ton, Vibration und Sprachansage
+   - Dehnen zum Schluss an oder aus
+   - Liegestütz-Zähler: Kamera, Nase oder aus
    - Sicherung als Datei
 
 ## Auf dem iPhone installieren
@@ -58,3 +68,4 @@ node scripts/make-icons.js  # Icons neu erzeugen
 - Die Stufen folgen dem Prinzip der progressiven Überlastung: Erst die Wiederholungen steigern, dann zur schwereren Variante wechseln.
 - Wärm dich vor längeren Einheiten auf. Ab 10 Minuten ist das Aufwärmen automatisch dabei.
 - Bei Schmerzen abbrechen und eine leichtere Stufe wählen.
+- Die Gesichtserkennung nutzt [MediaPipe](https://github.com/google-ai-edge/mediapipe) von Google (Apache-2.0). Die Dateien liegen in `vendor/mediapipe/` und werden erst beim ersten Zählen geladen (ca. 12 MB).

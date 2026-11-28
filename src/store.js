@@ -1,6 +1,7 @@
 // Zustand und Speicherung (localStorage). Kein DOM.
 import { getPath, clampLevel } from './exercises.js';
-import { evaluate } from './progress.js';
+import { evaluate, dayKey } from './progress.js';
+import { CHALLENGES, ACHIEVEMENTS, unlockedAchievements } from './motivation.js';
 
 const KEY = 'calisthenics.v1';
 const IMPORT_ERROR = 'Datei ist keine gültige Calisthenics-Sicherung';
@@ -12,10 +13,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
   weeklyGoal: 3,
   sound: true,
   vibrate: true,
+  voice: true,
+  cooldown: true,
+  counter: 'kamera', // 'kamera' | 'nase' | 'aus'
 });
 
 export function defaultState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, levels: {}, sessions: [] };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, levels: {}, sessions: [], maxTests: [], challenge: { active: null, completed: [] }, achievements: {} };
 }
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -23,7 +27,8 @@ const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 function cleanSettings(raw) {
   const out = { ...DEFAULT_SETTINGS };
   if (!raw || typeof raw !== 'object') return out;
-  for (const k of ['bar', 'dips', 'sound', 'vibrate']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+  for (const k of ['bar', 'dips', 'sound', 'vibrate', 'voice', 'cooldown']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+  if (['kamera', 'nase', 'aus'].includes(raw.counter)) out.counter = raw.counter;
   if (Number.isInteger(raw.weeklyGoal) && raw.weeklyGoal >= 1 && raw.weeklyGoal <= 7) out.weeklyGoal = raw.weeklyGoal;
   return out;
 }
@@ -49,12 +54,51 @@ function cleanSession(s) {
     })
     .filter((it) => it.sets.length);
   if (!items.length) return null;
-  return { id: s.id, date: new Date(s.date).toISOString(), minutes: isNum(s.minutes) ? s.minutes : 0, items };
+  const out = { id: s.id, date: new Date(s.date).toISOString(), minutes: isNum(s.minutes) ? s.minutes : 0, items };
+  if ([-1, 0, 1].includes(s.rating)) out.rating = s.rating;
+  return out;
 }
 
 function uniqueIds(sessions) {
   const seen = new Set();
   return sessions.filter((s) => (seen.has(s.id) ? false : seen.add(s.id)));
+}
+
+const validDate = (x) => typeof x === 'string' && !Number.isNaN(Date.parse(x));
+const dayStr = (x) => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x);
+
+function cleanMaxTests(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((m) => m && getPath(m.pathId) && Number.isInteger(m.levelIdx) && isNum(m.value) && m.value > 0 && validDate(m.date))
+    .map((m) => ({ pathId: m.pathId, levelIdx: clampLevel(getPath(m.pathId), m.levelIdx), value: m.value, date: new Date(m.date).toISOString() }))
+    .slice(-500);
+}
+
+function cleanChallenge(raw) {
+  const out = { active: null, completed: [] };
+  if (!raw || typeof raw !== 'object') return out;
+  const a = raw.active;
+  if (a && CHALLENGES.some((c) => c.id === a.id) && dayStr(a.start) && Array.isArray(a.done)) {
+    out.active = { id: a.id, start: a.start, done: [...new Set(a.done.filter(dayStr))] };
+  }
+  if (Array.isArray(raw.completed)) {
+    out.completed = raw.completed.filter((c) => c && CHALLENGES.some((x) => x.id === c.id) && validDate(c.finishedAt)).map((c) => ({ id: c.id, finishedAt: c.finishedAt }));
+  }
+  // Alle Tage schon erledigt? Dann ist die Challenge geschafft.
+  const c = out.active && CHALLENGES.find((x) => x.id === out.active.id);
+  if (c && out.active.done.length >= c.days) {
+    const last = [...out.active.done].sort().pop();
+    out.completed.push({ id: c.id, finishedAt: new Date(`${last}T12:00`).toISOString() });
+    out.active = null;
+  }
+  return out;
+}
+
+function cleanAchievements(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const a of ACHIEVEMENTS) if (validDate(raw[a.id])) out[a.id] = raw[a.id];
+  return out;
 }
 
 function normalize(raw) {
@@ -63,6 +107,9 @@ function normalize(raw) {
     settings: cleanSettings(raw.settings),
     levels: cleanLevels(raw.levels),
     sessions: Array.isArray(raw.sessions) ? uniqueIds(raw.sessions.map(cleanSession).filter(Boolean)).slice(-MAX_SESSIONS) : [],
+    maxTests: cleanMaxTests(raw.maxTests),
+    challenge: cleanChallenge(raw.challenge),
+    achievements: cleanAchievements(raw.achievements),
   };
 }
 
@@ -135,4 +182,48 @@ export function setLevel(state, pathId, idx) {
 
 export function deleteSession(state, id) {
   return { ...state, sessions: state.sessions.filter((s) => s.id !== id) };
+}
+
+export function rateSession(state, id, rating) {
+  if (![-1, 0, 1].includes(rating)) return state;
+  return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, rating } : s)) };
+}
+
+export function addMaxTest(state, { pathId, levelIdx, value }, now) {
+  const p = getPath(pathId);
+  if (!p || !isNum(value) || value <= 0) return state;
+  const entry = { pathId, levelIdx: clampLevel(p, levelIdx), value, date: now.toISOString() };
+  return { ...state, maxTests: [...state.maxTests, entry].slice(-500) };
+}
+
+export function startChallenge(state, id, now) {
+  if (!CHALLENGES.some((c) => c.id === id)) return state;
+  return { ...state, challenge: { ...state.challenge, active: { id, start: dayKey(now), done: [] } } };
+}
+
+export function stopChallenge(state) {
+  return { ...state, challenge: { ...state.challenge, active: null } };
+}
+
+/** Heutigen Challenge-Tag abhaken (einmal pro Tag). Nach dem letzten Tag ist die Challenge geschafft. */
+export function markChallengeDay(state, now) {
+  const a = state.challenge.active;
+  if (!a) return state;
+  const k = dayKey(now);
+  if (a.done.includes(k)) return state;
+  const done = [...a.done, k];
+  const c = CHALLENGES.find((x) => x.id === a.id);
+  if (done.length >= c.days) {
+    return { ...state, challenge: { active: null, completed: [...state.challenge.completed, { id: a.id, finishedAt: now.toISOString() }] } };
+  }
+  return { ...state, challenge: { ...state.challenge, active: { ...a, done } } };
+}
+
+/** Neue Erfolge merken; fresh enthält nur die gerade freigeschalteten. */
+export function syncAchievements(state, now) {
+  const fresh = unlockedAchievements(state, now).filter((id) => !state.achievements[id]);
+  if (!fresh.length) return { state, fresh };
+  const achievements = { ...state.achievements };
+  for (const id of fresh) achievements[id] = now.toISOString();
+  return { state: { ...state, achievements }, fresh };
 }

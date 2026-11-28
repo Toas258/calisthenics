@@ -41,6 +41,7 @@
           <div class="label">Diese Woche</div>
           <div class="hero-msg" id="hero-msg"></div>
           <div class="streak"><span class="flame" aria-hidden="true">🔥</span><b id="streak">0</b> <span id="streak-label">Tage am Stück</span></div>
+          <div class="streak" id="week-streak"></div>
         </div>
       </div>
 
@@ -49,8 +50,11 @@
         <div class="chips" id="durations" role="radiogroup" aria-label="Dauer"></div>
         <div class="seg" id="focus" role="radiogroup" aria-label="Schwerpunkt"></div>
         <ol class="preview" id="preview"></ol>
+        <p class="muted small" id="adjust-note"></p>
         <button id="start" class="btn primary block" type="button">Los geht's</button>
       </div>
+
+      <div class="card" id="challenge-card"></div>
 
       <div class="card" id="last-card" hidden>
         <div class="card-head"><h2>Letztes Training</h2><span class="pill" id="last-when"></span></div>
@@ -72,6 +76,15 @@
         <div class="tile"><b id="t-reps">0</b><small>Wiederholungen</small></div>
         <div class="tile"><b id="t-hold">0</b><small>Halten</small></div>
         <div class="tile"><b id="t-min">0</b><small>Minuten</small></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Erfolge</h2><span class="pill" id="ach-count"></span></div>
+        <div class="ach" id="ach"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Max-Tests</h2></div>
+        <div id="max-list"></div>
+        <p class="muted small" id="max-empty">Teste ab und zu, wie viele saubere Wiederholungen du schaffst: unter „Übungen“ eine Übung öffnen und „Max-Test“ tippen.</p>
       </div>
       <div class="card">
         <div class="card-head"><h2>Kalender</h2><span class="pill">12 Wochen</span></div>
@@ -114,16 +127,17 @@
     <div class="run-bar"><i id="run-bar"></i></div>
 
     <div class="run-body" id="phase-warm" hidden>
-      <div class="label">Aufwärmen</div>
+      <div class="label" id="warm-label">Aufwärmen</div>
       <h2 class="run-title" id="warm-name"></h2>
       <div class="big" id="warm-left"></div>
       <p class="muted" id="warm-next"></p>
-      <button id="warm-skip" class="btn ghost" type="button">Aufwärmen überspringen</button>
+      <button id="warm-skip" class="btn ghost" type="button">Überspringen</button>
     </div>
 
     <div class="run-body" id="phase-set" hidden>
       <div class="label" id="set-label"></div>
       <h2 class="run-title" id="set-name"></h2>
+      <div class="run-fig" id="set-fig"></div>
       <p class="muted" id="set-how"></p>
       <ul class="cues" id="set-cues"></ul>
       <div class="target" id="set-target"></div>
@@ -137,6 +151,7 @@
         <button type="button" id="plus" aria-label="Mehr">+</button>
       </div>
       <div class="muted small center" id="count-unit">Wiederholungen geschafft</div>
+      <button id="count-auto" class="btn ghost" type="button" hidden></button>
       <button id="set-done" class="btn primary block" type="button">Satz fertig</button>
       <div class="row center-row">
         <button id="easier" class="link" type="button">Leichter</button>
@@ -160,7 +175,26 @@
       <h2 class="run-title" id="done-title">Stark gemacht!</h2>
       <p class="muted" id="done-sum"></p>
       <ul class="changes" id="done-changes"></ul>
+      <div id="rate-box" hidden>
+        <p class="muted">Wie war's?</p>
+        <div class="seg" id="rate" role="radiogroup" aria-label="Wie war das Training?">
+          <button type="button" role="radio" aria-checked="false" data-r="-1">Zu leicht</button>
+          <button type="button" role="radio" aria-checked="false" data-r="0">Passt</button>
+          <button type="button" role="radio" aria-checked="false" data-r="1">Zu schwer</button>
+        </div>
+        <p class="muted small" id="rate-note"></p>
+      </div>
       <button id="done-close" class="btn primary block" type="button">Fertig</button>
+    </div>
+    <div id="counter" class="counter" hidden>
+      <div class="counter-top">
+        <span class="label" id="counter-mode"></span>
+        <button id="counter-done" class="btn primary" type="button">Fertig</button>
+      </div>
+      <div class="counter-num" id="counter-num">0</div>
+      <p class="counter-status" id="counter-status"></p>
+      <video id="counter-video" class="counter-video" playsinline muted hidden></video>
+      <button id="counter-switch" class="link" type="button"></button>
     </div>
   </div>
 
@@ -169,6 +203,7 @@
     <div class="sheet">
       <div class="card-head"><h2 id="ps-title"></h2><button id="ps-close" class="link" type="button">Schließen</button></div>
       <p class="muted small" id="ps-muscles"></p>
+      <div id="ps-max"></div>
       <ol class="levels-list" id="ps-levels"></ol>
     </div>
   </div>
@@ -192,6 +227,11 @@
         <div class="label">Während des Trainings</div>
         <label class="field"><span>Töne im Training<small class="muted">Ende von Pause, Aufwärmen und Halte-Ziel</small></span><input type="checkbox" class="switch" id="opt-sound"></label>
         <label class="field"><span>Vibration<small class="muted">Nicht auf dem iPhone</small></span><input type="checkbox" class="switch" id="opt-vibrate"></label>
+        <label class="field"><span>Sprachansage<small class="muted">Sagt Übung, Pause und zählt mit</small></span><input type="checkbox" class="switch" id="opt-voice"></label>
+        <label class="field"><span>Dehnen zum Schluss<small class="muted">2 Minuten, ab 10-Minuten-Trainings</small></span><input type="checkbox" class="switch" id="opt-cooldown"></label>
+        <div class="field"><span>Liegestütz-Zähler<small class="muted">Kamera erkennt dein Gesicht, nichts wird gespeichert</small></span>
+          <select id="opt-counter" class="select"><option value="kamera">Kamera</option><option value="nase">Nase tippt</option><option value="aus">Aus</option></select>
+        </div>
       </div>
       <div class="group">
         <div class="label">Sicherung</div>
@@ -208,6 +248,7 @@
     </div>
   </div>
 
+  <canvas id="confetti" class="confetti" hidden></canvas>
   <div id="toast" class="toast" role="status" hidden></div>
   <script type="module" src="src/app.js"></script>
 </body>

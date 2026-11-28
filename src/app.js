@@ -1,8 +1,14 @@
 // Oberfläche: Heute, Übungen, Fortschritt, Einstellungen und das laufende Training.
-import { PATHS, WARMUP, NEEDS_NAMES, availablePaths, getPath, clampLevel, targetText } from './exercises.js';
+import { PATHS, WARMUP, STRETCH, NEEDS_NAMES, availablePaths, getPath, clampLevel, targetText, canCount } from './exercises.js';
 import { buildWorkout, estimateSec, FOCUS, DURATIONS } from './workout.js';
-import { createStore, addSession, setLevel, deleteSession, defaultState } from './store.js';
+import {
+  createStore, addSession, setLevel, deleteSession, defaultState, rateSession, addMaxTest,
+  startChallenge, stopChallenge, markChallengeDay, syncAchievements,
+} from './store.js';
 import { streak, weekCount, totals, weeklyVolume, heatmap, dayKey, pathHistory } from './progress.js';
+import { levelProgress, findRecords, ACHIEVEMENTS, weekStreak, CHALLENGES, challengeStatus, planAdjust } from './motivation.js';
+import { figureSvg } from './figures.js';
+import { createRepCounter } from './repcounter.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -34,6 +40,7 @@ const fmtClock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)
 const fmtHold = (sec) => (sec >= 60 ? `${Math.round(sec / 60)} min` : `${sec} s`);
 const fmtNum = (n) => n.toLocaleString('de-DE');
 const unit = (level) => (level.type === 'hold' ? ' s' : '');
+const fig = (pathId, idx, opts = {}) => figureSvg(pathId, idx, { ...opts, label: esc(opts.label || getPath(pathId).levels[idx].name) });
 
 function whenText(iso) {
   const d = new Date(iso);
@@ -72,7 +79,8 @@ function render() {
 
 /* ---------- Heute ---------- */
 const currentWorkout = () => buildWorkout({
-  minutes: choice.minutes, focus: choice.focus, paths: availablePaths(state.settings), levels: state.levels, day: state.sessions.length,
+  minutes: choice.minutes, focus: choice.focus, paths: availablePaths(state.settings), levels: state.levels,
+  day: state.sessions.length, adjust: planAdjust(state.sessions),
 });
 
 function renderToday() {
@@ -93,6 +101,12 @@ function renderToday() {
   const st = streak(state.sessions, now);
   $('#streak').textContent = st;
   $('#streak-label').textContent = st === 1 ? 'Tag am Stück' : 'Tage am Stück';
+  const ws = weekStreak(state.sessions, goal, now);
+  $('#week-streak').innerHTML = ws.weeks || ws.shields
+    ? `<span aria-hidden="true">📅</span> <b>${ws.weeks}</b> ${ws.weeks === 1 ? 'Woche' : 'Wochen'} Ziel in Folge${ws.shields ? ` · <span title="Schutz: überbrückt eine verpasste Woche">${'🛡️'.repeat(ws.shields)}</span>` : ''}`
+    : '';
+
+  renderChallenge(now);
 
   $('#durations').innerHTML = DURATIONS.map((m) => `<button type="button" class="chip" role="radio" aria-checked="${m === choice.minutes}" data-m="${m}"><b>${m}</b><small>${DURATION_NAMES[m]}</small></button>`).join('');
   $('#focus').innerHTML = FOCUS.map((f) => `<button type="button" role="radio" aria-checked="${f.id === choice.focus}" data-f="${f.id}">${f.name}</button>`).join('');
@@ -101,10 +115,14 @@ function renderToday() {
   $('#est').textContent = `ca. ${Math.max(1, Math.round(estimateSec(w) / 60))} min`;
   const rows = w.blocks.map((b) => {
     const p = getPath(b.pathId);
-    return `<li><div><div class="name">${esc(b.level.name)}</div><div class="sub">${esc(p.name)} · Stufe ${b.levelIdx + 1}</div></div><div class="tgt">${b.sets} × ${b.level.min}–${b.level.goal}${unit(b.level)}</div></li>`;
+    return `<li><span class="thumb">${fig(b.pathId, b.levelIdx, { at: 'b' })}</span><div class="grow"><div class="name">${esc(b.level.name)}</div><div class="sub">${esc(p.name)} · Stufe ${b.levelIdx + 1}</div></div><div class="tgt">${b.sets} × ${b.level.min}–${b.level.goal}${unit(b.level)}</div></li>`;
   });
-  if (w.warmup) rows.unshift(`<li><div><div class="name">Aufwärmen</div><div class="sub">${w.warmupSec / 20} kurze Bewegungen</div></div><div class="tgt">${w.warmupSec / 60} min</div></li>`);
+  if (w.warmup) rows.unshift(`<li><span class="thumb icon" aria-hidden="true">🔥</span><div class="grow"><div class="name">Aufwärmen</div><div class="sub">${w.warmupSec / 20} kurze Bewegungen</div></div><div class="tgt">${w.warmupSec / 60} min</div></li>`);
+  if (hasCooldown(w.minutes)) rows.push(`<li><span class="thumb icon" aria-hidden="true">🧘</span><div class="grow"><div class="name">Dehnen</div><div class="sub">${STRETCH.length} ruhige Übungen</div></div><div class="tgt">2 min</div></li>`);
   $('#preview').innerHTML = rows.join('');
+  const adj = planAdjust(state.sessions);
+  $('#adjust-note').textContent = adj.setDelta < 0 || adj.restDelta > 0 ? 'Etwas leichter, weil das letzte Training zu schwer war.'
+    : adj.setDelta > 0 || adj.restDelta < 0 ? 'Etwas fordernder, weil es zuletzt zu leicht war.' : '';
 
   const last = state.sessions[state.sessions.length - 1];
   $('#last-card').hidden = !last;
@@ -113,6 +131,47 @@ function renderToday() {
     $('#last-body').innerHTML = `<p class="muted small" style="margin:0">${last.minutes} min · ${last.items.map((it) => esc(itemText(it))).join('<br>')}</p>`;
   }
 }
+
+const hasCooldown = (minutes) => state.settings.cooldown && minutes >= 10;
+
+function challengeLevel(c) {
+  const p = getPath(c.pathId);
+  return Number.isInteger(c.level) ? c.level : clampLevel(p, state.levels[c.pathId]);
+}
+
+function renderChallenge(now) {
+  const a = state.challenge.active;
+  const card = $('#challenge-card');
+  if (!a) {
+    const doneN = state.challenge.completed.length;
+    card.innerHTML = `<div class="card-head"><h2>30-Tage-Challenge</h2>${doneN ? `<span class="pill">${doneN} geschafft</span>` : ''}</div>
+      <p class="muted small">Jeden Tag ein bisschen mehr. Verpasste Tage sind kein Problem – es geht einfach mit dem nächsten Tag weiter.</p>
+      <div class="ch-list">${CHALLENGES.map((c) => `<button type="button" class="ch-opt" data-ch="${c.id}"><b>${esc(c.name)}</b><small>${c.base} → ${c.base + c.step * (c.days - 1)} ${esc(c.unit)}</small></button>`).join('')}</div>`;
+    return;
+  }
+  const s = challengeStatus(a, now);
+  const c = s.challenge;
+  card.innerHTML = `<div class="card-head"><h2>${esc(c.name)}</h2><span class="pill">Tag ${s.doneToday ? s.done : s.day}/${c.days}</span></div>
+    <div class="pbar"><i style="width:${Math.round((s.done / c.days) * 100)}%"></i></div>
+    <p class="muted small">${s.doneToday ? `Heute erledigt ✓ Morgen: ${c.base + c.step * s.done} ${esc(c.unit)}.` : `Heute: <b>${s.target} ${esc(c.unit)}</b> insgesamt, in so vielen Sätzen wie du brauchst.`}</p>
+    <div class="row">${s.doneToday ? '' : '<button type="button" class="btn primary" id="ch-go">Jetzt machen</button>'}<button type="button" class="link danger" id="ch-stop">Aufgeben</button></div>`;
+}
+
+$('#challenge-card').addEventListener('click', (e) => {
+  const opt = e.target.closest('[data-ch]');
+  if (opt) {
+    state = startChallenge(state, opt.dataset.ch, new Date());
+    save();
+    renderToday();
+    return;
+  }
+  if (e.target.closest('#ch-go')) startRun('challenge');
+  if (e.target.closest('#ch-stop') && confirm('Challenge wirklich aufgeben? Dein Fortschritt darin geht verloren.')) {
+    state = stopChallenge(state);
+    save();
+    renderToday();
+  }
+});
 
 $('#durations').addEventListener('click', (e) => {
   const b = e.target.closest('[data-m]');
@@ -134,14 +193,26 @@ function dots(p, cur) {
   return `<div class="dots">${p.levels.map((_, i) => `<i class="${i < cur ? 'on' : i === cur ? 'cur' : ''}"></i>`).join('')}</div>`;
 }
 
+function progressText(p, lp) {
+  const l = p.levels[lp.levelIdx];
+  if (lp.last) return 'Höchste Stufe erreicht';
+  if (!lp.value) return `Ziel für den Aufstieg: jeder Satz ${l.goal}${unit(l)}`;
+  if (!lp.missing) return 'Ziel erreicht – nächstes Mal in mindestens 2 Sätzen halten';
+  return `Noch ${lp.missing}${unit(l)} im schwächsten Satz bis zur nächsten Stufe`;
+}
+
 function renderSkills() {
   const paths = availablePaths(state.settings);
   $('#paths').innerHTML = paths.map((p) => {
-    const cur = clampLevel(p, state.levels[p.id]);
+    const lp = levelProgress(state, p.id);
+    const cur = lp.levelIdx;
     const l = p.levels[cur];
     return `<button type="button" class="path" data-p="${p.id}">
+      <div class="path-fig">${fig(p.id, cur)}</div>
       <div class="path-top"><span class="path-name">${esc(p.name)}</span><span class="pill">Stufe ${cur + 1}/${p.levels.length}</span></div>
-      <div class="path-level muted small">${esc(l.name)} · Ziel ${targetText(l)}</div>${dots(p, cur)}</button>`;
+      <div class="path-level muted small">${esc(l.name)} · Ziel ${targetText(l)}</div>${dots(p, cur)}
+      <div class="pbar small-bar"><i style="width:${Math.round((lp.last ? 1 : lp.pct) * 100)}%"></i></div>
+      <div class="muted small">${esc(progressText(p, lp))}</div></button>`;
   }).join('');
   const missing = PATHS.filter((p) => p.needs && !state.settings[p.needs]).map((p) => `${p.name} (${NEEDS_NAMES[p.needs]})`);
   $('#eq-note').textContent = missing.length ? `Nicht angezeigt: ${missing.join(', ')}. Schalte die Ausstattung in den Einstellungen ein, wenn du sie hast.` : '';
@@ -153,13 +224,18 @@ function openPath(id) {
   if (!p) return;
   openPathId = id;
   const cur = clampLevel(p, state.levels[id]);
+  const l = p.levels[cur];
   $('#ps-title').textContent = p.name;
   $('#ps-muscles').textContent = `Trainiert: ${p.muscles}`;
-  $('#ps-levels').innerHTML = p.levels.map((l, i) => `<li class="${i === cur ? 'cur' : ''}">
-    <div class="lv-head"><span class="lv-name">${i + 1}. ${esc(l.name)}</span>${i === cur ? '<span class="pill">Aktuell</span>' : `<button type="button" class="link" data-lv="${i}">Wählen</button>`}</div>
-    <div class="lv-how">${esc(l.how)}</div>
-    <div class="muted small">Aufstieg: jeder Satz ${l.goal}${unit(l)} (mindestens 2 Sätze)</div>
-    <ul class="lv-cues">${l.cues.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></li>`).join('');
+  const tests = state.maxTests.filter((m) => m.pathId === id && m.levelIdx === cur);
+  const best = tests.length ? Math.max(...tests.map((m) => m.value)) : null;
+  $('#ps-max').innerHTML = `<div class="max-box"><div><b>Max-Test</b><div class="muted small">${esc(l.name)}: so viele${l.type === 'hold' ? ' Sekunden' : ' saubere Wiederholungen'} wie möglich, ein Satz.${best !== null ? ` Bisher bestes: ${best}${unit(l)}` : ''}</div></div><button type="button" class="btn ghost" id="ps-maxtest">Starten</button></div>`;
+  $('#ps-levels').innerHTML = p.levels.map((lv, i) => `<li class="${i === cur ? 'cur' : ''}">
+    <div class="lv-head"><span class="lv-name">${i + 1}. ${esc(lv.name)}</span>${i === cur ? '<span class="pill">Aktuell</span>' : `<button type="button" class="link" data-lv="${i}">Wählen</button>`}</div>
+    <div class="lv-fig">${fig(id, i)}</div>
+    <div class="lv-how">${esc(lv.how)}</div>
+    <div class="muted small">Aufstieg: jeder Satz ${lv.goal}${unit(lv)} (mindestens 2 Sätze)</div>
+    <ul class="lv-cues">${lv.cues.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></li>`).join('');
   $('#path-sheet').hidden = false;
 }
 $('#paths').addEventListener('click', (e) => {
@@ -174,6 +250,12 @@ $('#ps-levels').addEventListener('click', (e) => {
   openPath(openPathId);
   render();
 });
+$('#ps-max').addEventListener('click', (e) => {
+  if (!e.target.closest('#ps-maxtest') || !openPathId) return;
+  const id = openPathId;
+  $('#path-sheet').hidden = true;
+  startRun('maxtest', id);
+});
 $('#ps-close').addEventListener('click', () => { $('#path-sheet').hidden = true; });
 
 /* ---------- Fortschritt ---------- */
@@ -184,6 +266,30 @@ function renderProgress() {
   $('#t-reps').textContent = fmtNum(t.reps);
   $('#t-hold').textContent = fmtHold(t.holdSec);
   $('#t-min').textContent = fmtNum(t.minutes);
+
+  const got = ACHIEVEMENTS.filter((a) => state.achievements[a.id]).length;
+  $('#ach-count').textContent = `${got}/${ACHIEVEMENTS.length}`;
+  $('#ach').innerHTML = ACHIEVEMENTS.map((a) => {
+    const on = state.achievements[a.id];
+    const when = on ? ` · ${new Date(on).toLocaleDateString('de-DE')}` : '';
+    return `<div class="ach-item${on ? ' on' : ''}" title="${esc(a.desc + when)}"><span class="ach-icon" aria-hidden="true">${a.icon}</span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div>`;
+  }).join('');
+
+  const groups = new Map();
+  for (const m of state.maxTests) {
+    const k = `${m.pathId}:${m.levelIdx}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(m);
+  }
+  $('#max-empty').hidden = groups.size > 0;
+  $('#max-list').innerHTML = [...groups.values()].map((list) => {
+    const p = getPath(list[0].pathId);
+    const l = p.levels[list[0].levelIdx];
+    const recent = list.slice(-8);
+    const max = Math.max(...recent.map((m) => m.value));
+    return `<div class="max-row"><div class="lvl-row"><span><b>${esc(l.name)}</b></span><span class="muted">Bestwert ${Math.max(...list.map((m) => m.value))}${unit(l)}</span></div>
+      <div class="mini-bars">${recent.map((m) => `<div title="${new Date(m.date).toLocaleDateString('de-DE')}"><span>${m.value}</span><i style="height:${Math.round((m.value / max) * 100)}%"></i></div>`).join('')}</div></div>`;
+  }).join('');
 
   const cells = heatmap(state.sessions, now, 12);
   const first = new Date(cells[0].key + 'T12:00');
@@ -205,7 +311,8 @@ function renderProgress() {
 
   const list = [...state.sessions].reverse().slice(0, 30);
   $('#history-empty').hidden = list.length > 0;
-  $('#history').innerHTML = list.map((s) => `<li><div><b>${esc(whenText(s.date))}</b> <span class="muted small">· ${s.minutes} min</span>
+  const RATE = { '-1': 'zu leicht', 0: 'passte', 1: 'zu schwer' };
+  $('#history').innerHTML = list.map((s) => `<li><div><b>${esc(whenText(s.date))}</b> <span class="muted small">· ${s.minutes} min${s.rating !== undefined ? ` · ${RATE[s.rating]}` : ''}</span>
     <div class="h-items">${s.items.map((it) => esc(itemText(it))).join('<br>')}</div></div>
     <button type="button" class="del" data-del="${esc(s.id)}" aria-label="Training löschen">×</button></li>`).join('');
 }
@@ -217,7 +324,7 @@ $('#history').addEventListener('click', (e) => {
   renderProgress();
 });
 
-/* ---------- Ton, Vibration, Bildschirm an ---------- */
+/* ---------- Ton, Sprache, Vibration, Bildschirm an ---------- */
 let actx = null;
 function unlockAudio() {
   try {
@@ -244,21 +351,89 @@ function beep(times = 1, freq = 880) {
   if (state.settings.vibrate && navigator.vibrate) navigator.vibrate(times > 1 ? [150, 80, 150] : 150);
 }
 
+const synth = window.speechSynthesis || null;
+let germanVoice = null;
+function pickVoice() {
+  const voices = synth?.getVoices?.() || [];
+  germanVoice = voices.find((v) => v.lang === 'de-DE') || voices.find((v) => v.lang?.startsWith('de')) || null;
+}
+if (synth) { pickVoice(); synth.addEventListener?.('voiceschanged', pickVoice); }
+/** iOS spricht nur, wenn das erste Sprechen aus einem Tippen kommt. */
+function unlockVoice() {
+  if (!synth || !state.settings.voice) return;
+  try {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    synth.speak(u);
+  } catch { /* egal */ }
+}
+function say(text, { interrupt = true } = {}) {
+  if (!synth || !state.settings.voice || !text) return;
+  try {
+    if (interrupt) synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'de-DE';
+    if (germanVoice) u.voice = germanVoice;
+    u.rate = 1.05;
+    synth.speak(u);
+  } catch { /* egal */ }
+}
+
 let wakeLock = null;
 async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { wakeLock = null; }
 }
 document.addEventListener('visibilitychange', () => {
-  if (run && document.visibilityState === 'visible') keepAwake();
+  if (!run) return;
+  if (document.visibilityState === 'visible') keepAwake();
+  else if (counter) closeCounter(true); // Kamera nie im Hintergrund laufen lassen
 });
+
+/* ---------- Konfetti ---------- */
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cv = $('#confetti');
+  const ctx = cv.getContext('2d');
+  if (!ctx) return;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = innerWidth * dpr;
+  cv.height = innerHeight * dpr;
+  cv.hidden = false;
+  const colors = ['#c6f36d', '#ffae5c', '#7dd3fc', '#f9a8d4', '#f1f0ec'];
+  const parts = Array.from({ length: 140 }, () => ({
+    x: innerWidth * (0.2 + Math.random() * 0.6), y: innerHeight * 0.35,
+    vx: (Math.random() - 0.5) * 9, vy: -4 - Math.random() * 9,
+    r: 3 + Math.random() * 4, c: colors[Math.floor(Math.random() * colors.length)], a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3,
+  }));
+  const start = performance.now();
+  const frame = (t) => {
+    const age = t - start;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of parts) {
+      p.vy += 0.25; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.a);
+      ctx.globalAlpha = Math.max(0, 1 - age / 2600);
+      ctx.fillStyle = p.c;
+      ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+      ctx.restore();
+    }
+    if (age < 2600) requestAnimationFrame(frame);
+    else { ctx.clearRect(0, 0, innerWidth, innerHeight); cv.hidden = true; }
+  };
+  requestAnimationFrame(frame);
+}
 
 /* ---------- Training ---------- */
 let run = null;
 const RUN_KEY = 'calisthenics.run';
 
 function persistRun() {
+  if (run.mode === 'maxtest') return;
   try {
-    localStorage.setItem(RUN_KEY, JSON.stringify({ startedAt: run.startedAt, planned: run.w.minutes, items: [...run.results.values()] }));
+    localStorage.setItem(RUN_KEY, JSON.stringify({ startedAt: run.startedAt, planned: run.w.minutes, mode: run.mode, items: [...run.results.values()] }));
   } catch { /* egal */ }
 }
 function clearPersistedRun() {
@@ -268,6 +443,8 @@ function trainedMinutes(startedAt, planned) {
   // Wanduhr-Zeit, aber höchstens doppelt so lang wie geplant (App offen liegen gelassen).
   return Math.max(1, Math.min(planned * 2, Math.round((Date.now() - startedAt) / 60_000)));
 }
+const sumSets = (items) => items.reduce((a, it) => a + it.sets.reduce((x, y) => x + y, 0), 0);
+
 /** Ein unterbrochenes Training (App wurde beendet) beim nächsten Start nachträglich speichern. */
 function recoverRun() {
   let saved = null;
@@ -276,13 +453,19 @@ function recoverRun() {
   if (!saved || !Array.isArray(saved.items) || !saved.items.length || !Number.isFinite(saved.startedAt)) return;
   const items = saved.items.filter((it) => it && getPath(it.pathId) && Number.isInteger(it.levelIdx) && Array.isArray(it.sets));
   if (!items.length) return;
-  const res = addSession(state, { minutes: Number.isFinite(saved.planned) ? saved.planned : 10, items }, new Date(saved.startedAt));
+  const when = new Date(saved.startedAt);
+  const res = addSession(state, { minutes: Number.isFinite(saved.planned) ? saved.planned : 10, items }, when);
   state = res.state;
+  if (saved.mode === 'challenge' && state.challenge.active && dayKey(when) === dayKey(new Date())) {
+    const s = challengeStatus(state.challenge.active, when);
+    if (sumSets(items) >= s.target) state = markChallengeDay(state, when);
+  }
+  state = syncAchievements(state, new Date()).state;
   save();
   toast('Dein unterbrochenes Training wurde gespeichert.');
 }
 
-function buildSteps(w) {
+function buildSteps(w, mode) {
   const steps = [];
   run.warm = WARMUP.slice(0, Math.round(w.warmupSec / 20));
   run.warm.forEach((x, i) => steps.push({ kind: 'warm', i }));
@@ -293,6 +476,7 @@ function buildSteps(w) {
       if (!last) steps.push({ kind: 'rest', bi, s });
     }
   });
+  if (mode === 'normal' && hasCooldown(w.minutes)) STRETCH.forEach((x, i) => steps.push({ kind: 'cool', i }));
   return steps;
 }
 
@@ -301,21 +485,41 @@ function lastBest(pathId, levelIdx) {
   return h.length ? h[h.length - 1].best : null;
 }
 
-function startRun() {
+function workoutFor(mode, pathId) {
+  if (mode === 'normal') {
+    const w = currentWorkout();
+    // Die Vorschau-Objekte nicht verändern: jede Übung bekommt eine eigene Kopie.
+    w.blocks = w.blocks.map((b) => ({ ...b }));
+    return w;
+  }
+  if (mode === 'challenge') {
+    const s = challengeStatus(state.challenge.active, new Date());
+    const c = s.challenge;
+    const levelIdx = challengeLevel(c);
+    const level = getPath(c.pathId).levels[levelIdx];
+    // Viele mögliche Sätze; das Training endet, sobald das Tagesziel erreicht ist.
+    return { minutes: 5, warmup: false, warmupSec: 0, target: s.target, blocks: [{ pathId: c.pathId, levelIdx, level, sets: 12, rest: 40 }] };
+  }
+  const p = getPath(pathId);
+  const levelIdx = clampLevel(p, state.levels[pathId]);
+  return { minutes: 3, warmup: false, warmupSec: 0, blocks: [{ pathId, levelIdx, level: p.levels[levelIdx], sets: 1, rest: 0 }] };
+}
+
+function startRun(mode = 'normal', pathId = null) {
   unlockAudio();
-  const w = currentWorkout();
+  unlockVoice();
+  if (mode === 'challenge' && !state.challenge.active) return;
+  const w = workoutFor(mode, pathId);
   if (!w.blocks.length) { toast('Keine passenden Übungen gefunden.'); return; }
-  // Die Vorschau-Objekte nicht verändern: jede Übung bekommt eine eigene Kopie.
-  w.blocks = w.blocks.map((b) => ({ ...b }));
-  run = { w, steps: [], i: -1, startedAt: Date.now(), results: new Map(), phaseEnd: 0, count: 0, holdStart: 0 };
+  run = { mode, w, steps: [], i: -1, startedAt: Date.now(), results: new Map(), phaseEnd: 0, count: 0, holdStart: 0, said: -1 };
   $('#run').hidden = false;
   document.body.style.overflow = 'hidden';
   keepAwake();
-  run.steps = buildSteps(w);
+  run.steps = buildSteps(w, mode);
   run.tick = setInterval(tick, 250);
   next();
 }
-$('#start').addEventListener('click', startRun);
+$('#start').addEventListener('click', () => startRun('normal'));
 
 function showPhase(id) {
   ['warm', 'set', 'rest', 'done'].forEach((p) => { $(`#phase-${p}`).hidden = p !== id; });
@@ -325,34 +529,54 @@ function blockLevel(b) {
   return getPath(b.pathId).levels[b.levelIdx];
 }
 
+function challengeTotal() {
+  return sumSets([...run.results.values()]);
+}
+
 function next() {
   run.i++;
   stopHold(false);
+  closeCounter(false);
+  // Challenge: fertig, sobald das Tagesziel geschafft ist.
+  if (run.mode === 'challenge' && challengeTotal() >= run.w.target) run.i = run.steps.length;
   $('#run-bar').style.width = `${Math.round((run.i / run.steps.length) * 100)}%`;
   if (run.i >= run.steps.length) { finish(); return; }
   const st = run.steps[run.i];
   const n = run.w.blocks.length;
-  if (st.kind === 'warm') {
-    const x = run.warm[st.i];
+  if (st.kind === 'warm' || st.kind === 'cool') {
+    const list = st.kind === 'warm' ? run.warm : STRETCH;
+    const x = list[st.i];
+    const nextSame = run.steps[run.i + 1]?.kind === st.kind;
     showPhase('warm');
-    $('#run-pos').textContent = `Aufwärmen ${st.i + 1}/${run.warm.length}`;
+    $('#warm-label').textContent = st.kind === 'warm' ? 'Aufwärmen' : 'Dehnen';
+    $('#run-pos').textContent = `${st.kind === 'warm' ? 'Aufwärmen' : 'Dehnen'} ${st.i + 1}/${list.length}`;
     $('#warm-name').textContent = x.name;
-    $('#warm-next').textContent = st.i + 1 < run.warm.length ? `Danach: ${run.warm[st.i + 1].name}` : 'Danach geht es los.';
+    $('#warm-next').textContent = nextSame ? `Danach: ${list[st.i + 1].name}` : st.kind === 'warm' ? 'Danach geht es los.' : 'Danach bist du fertig.';
+    $('#warm-skip').textContent = st.kind === 'warm' ? 'Aufwärmen überspringen' : 'Dehnen überspringen';
     run.phaseEnd = Date.now() + x.sec * 1000;
+    say(st.i === 0 ? `${st.kind === 'warm' ? 'Aufwärmen' : 'Dehnen'}. ${x.name}` : x.name);
   } else if (st.kind === 'set') {
     const b = run.w.blocks[st.bi];
+    const l = blockLevel(b);
     showPhase('set');
-    $('#run-pos').textContent = `Übung ${st.bi + 1}/${n}`;
+    $('#run-pos').textContent = run.mode === 'maxtest' ? 'Max-Test' : run.mode === 'challenge' ? 'Challenge' : `Übung ${st.bi + 1}/${n}`;
     renderSet();
     run.phaseEnd = 0;
+    if (run.mode === 'maxtest') say(`Max-Test. ${l.name}. So viele wie möglich.`);
+    else if (run.mode === 'challenge') say(`${l.name}. Noch ${Math.max(0, run.w.target - challengeTotal())}${l.type === 'hold' ? ' Sekunden' : ''}.`);
+    else say(`${st.s === 1 ? `${l.name}. ` : ''}Satz ${st.s} von ${b.sets}. Ziel ${l.min} bis ${l.goal}${l.type === 'hold' ? ' Sekunden' : ''}.`);
   } else {
     const b = run.w.blocks[st.bi];
     showPhase('rest');
     const nx = run.steps[run.i + 1];
     const nb = run.w.blocks[nx.bi];
-    $('#rest-next').textContent = `Als Nächstes: ${blockLevel(nb).name} · Satz ${nx.s}/${nb.sets}`;
+    $('#rest-next').textContent = run.mode === 'challenge'
+      ? `Noch ${Math.max(0, run.w.target - challengeTotal())}${unit(blockLevel(nb))} bis zum Tagesziel`
+      : `Als Nächstes: ${blockLevel(nb).name} · Satz ${nx.s}/${nb.sets}`;
     run.phaseEnd = Date.now() + b.rest * 1000;
+    say(`Pause, ${b.rest} Sekunden.${nx.bi !== st.bi ? ` Als Nächstes ${blockLevel(nb).name}.` : ''}`);
   }
+  run.said = -1;
   tick();
 }
 
@@ -363,22 +587,42 @@ function renderSet() {
   const b = run.w.blocks[st.bi];
   const p = getPath(b.pathId);
   const l = blockLevel(b);
-  $('#set-label').textContent = `${p.name} · Stufe ${b.levelIdx + 1} · Satz ${st.s}/${b.sets}`;
+  $('#set-label').textContent = run.mode === 'maxtest' ? `${p.name} · Max-Test`
+    : run.mode === 'challenge' ? `${p.name} · Satz ${st.s}`
+      : `${p.name} · Stufe ${b.levelIdx + 1} · Satz ${st.s}/${b.sets}`;
   $('#set-name').textContent = l.name;
+  $('#set-fig').innerHTML = fig(b.pathId, b.levelIdx);
   $('#set-how').textContent = l.how;
   $('#set-cues').innerHTML = l.cues.map((c) => `<li>${esc(c)}</li>`).join('');
-  $('#set-target').innerHTML = `Ziel: <b>${l.min}–${l.goal}${unit(l)}</b> · Aufstieg: jeder Satz ${l.goal}${unit(l)}`;
   const done = run.results.get(resultKey(b))?.sets || [];
-  const prev = done.length ? done[done.length - 1] : lastBest(b.pathId, b.levelIdx);
-  // Höchstens knapp unter dem Ziel vorbelegen: Für den Aufstieg tippst du selbst auf +.
-  run.count = prev !== null && prev !== undefined ? Math.max(l.min, Math.min(prev, l.goal - 1)) : l.min;
-  if (l.type === 'hold' && !done.length) run.count = 0;
+  if (run.mode === 'maxtest') {
+    $('#set-target').innerHTML = `<b>So viele${l.type === 'hold' ? ' Sekunden' : ' saubere Wiederholungen'} wie möglich</b> – ohne Pause, Technik vor Tempo.`;
+    run.count = 0;
+  } else if (run.mode === 'challenge') {
+    const left = Math.max(0, run.w.target - challengeTotal());
+    $('#set-target').innerHTML = `Tagesziel <b>${run.w.target}${unit(l)}</b> · noch <b>${left}${unit(l)}</b>`;
+    // Wie im normalen Training knapp unter dem Ziel vorbelegen: Aufstieg nur mit echten Zahlen.
+    run.count = l.type === 'hold' ? 0 : Math.max(1, Math.min(left, l.goal - 1));
+  } else {
+    $('#set-target').innerHTML = `Ziel: <b>${l.min}–${l.goal}${unit(l)}</b> · Aufstieg: jeder Satz ${l.goal}${unit(l)}`;
+    const prev = done.length ? done[done.length - 1] : lastBest(b.pathId, b.levelIdx);
+    // Höchstens knapp unter dem Ziel vorbelegen: Für den Aufstieg tippst du selbst auf +.
+    run.count = prev !== null && prev !== undefined ? Math.max(l.min, Math.min(prev, l.goal - 1)) : l.min;
+    if (l.type === 'hold' && !done.length) run.count = 0;
+  }
   $('#hold-box').hidden = l.type !== 'hold';
   $('#hold-time').textContent = '0 s';
   $('#hold-btn').textContent = 'Start';
   $('#count-unit').textContent = l.type === 'hold' ? 'Sekunden gehalten' : 'Wiederholungen geschafft';
+  const fixed = run.mode !== 'normal';
+  $('#easier').hidden = fixed;
+  $('#harder').hidden = fixed;
+  $('#skip-ex').hidden = fixed;
   $('#easier').disabled = b.levelIdx === 0;
   $('#harder').disabled = b.levelIdx === p.levels.length - 1;
+  const auto = l.type !== 'hold' && canCount(b.pathId, b.levelIdx) && state.settings.counter !== 'aus';
+  $('#count-auto').hidden = !auto;
+  $('#count-auto').textContent = state.settings.counter === 'kamera' ? '📷 Automatisch zählen' : '👃 Mit der Nase zählen';
   showCount();
 }
 
@@ -399,6 +643,7 @@ $('#hold-btn').addEventListener('click', () => {
   run.holdStart = Date.now();
   run.holdGoalBeeped = false;
   $('#hold-btn').textContent = 'Stopp';
+  say('Los');
 });
 
 $('#set-done').addEventListener('click', () => {
@@ -430,18 +675,19 @@ $('#harder').addEventListener('click', () => changeLevel(1));
 $('#skip-ex').addEventListener('click', () => {
   const bi = run.steps[run.i].bi;
   let j = run.i + 1;
-  while (j < run.steps.length && !(run.steps[j].kind === 'set' && run.steps[j].bi !== bi)) j++;
+  while (j < run.steps.length && !(run.steps[j].kind !== 'rest' && run.steps[j].bi !== bi)) j++;
   run.i = j - 1;
   next();
 });
 
 $('#warm-skip').addEventListener('click', () => {
+  const kind = run.steps[run.i].kind;
   let j = run.i;
-  while (j < run.steps.length && run.steps[j].kind === 'warm') j++;
+  while (j < run.steps.length && run.steps[j].kind === kind) j++;
   run.i = j - 1;
   next();
 });
-$('#rest-more').addEventListener('click', () => { run.phaseEnd += 15_000; tick(); });
+$('#rest-more').addEventListener('click', () => { run.phaseEnd += 15_000; run.said = -1; tick(); });
 $('#rest-skip').addEventListener('click', () => { unlockAudio(); next(); });
 
 function tick() {
@@ -453,12 +699,16 @@ function tick() {
     const sec = Math.floor((Date.now() - run.holdStart) / 1000);
     $('#hold-time').textContent = `${sec} s`;
     const l = blockLevel(run.w.blocks[st.bi]);
-    if (sec >= l.goal && !run.holdGoalBeeped) { run.holdGoalBeeped = true; beep(2); }
+    const goal = run.mode === 'challenge' ? Math.max(1, run.w.target - challengeTotal()) : l.goal;
+    if (run.mode !== 'maxtest' && sec >= goal && !run.holdGoalBeeped) { run.holdGoalBeeped = true; beep(2); say('Ziel erreicht'); }
   }
   if (!run.phaseEnd) return;
   const left = Math.max(0, Math.ceil((run.phaseEnd - Date.now()) / 1000));
-  if (st.kind === 'warm') $('#warm-left').textContent = `${left} s`;
-  if (st.kind === 'rest') $('#rest-left').textContent = fmtClock(left);
+  if (st.kind === 'warm' || st.kind === 'cool') $('#warm-left').textContent = `${left} s`;
+  if (st.kind === 'rest') {
+    $('#rest-left').textContent = fmtClock(left);
+    if (left <= 3 && left > 0 && run.said !== left) { run.said = left; beep(1, 520); }
+  }
   if (left <= 0) {
     run.phaseEnd = 0;
     beep(st.kind === 'rest' ? 2 : 1, st.kind === 'rest' ? 988 : 660);
@@ -466,10 +716,97 @@ function tick() {
   }
 }
 
+/* ---------- Liegestütz-Zähler (Kamera oder Nase) ---------- */
+let counter = null;
+let camModule = null;
+
+function openCounter() {
+  if (!run || counter) return;
+  unlockAudio();
+  counter = { mode: state.settings.counter === 'kamera' ? 'kamera' : 'nase', n: 0, stop: null, lastTap: 0, lastSeen: 0, gen: 0 };
+  $('#counter').hidden = false;
+  $('#counter-num').textContent = '0';
+  startCounterMode();
+}
+
+function countRep() {
+  counter.n++;
+  $('#counter-num').textContent = counter.n;
+  beep(1, 760);
+  say(String(counter.n));
+}
+
+async function startCounterMode() {
+  const c = counter;
+  const gen = ++c.gen;
+  c.stop?.();
+  c.stop = null;
+  const video = $('#counter-video');
+  video.hidden = c.mode !== 'kamera';
+  $('#counter-mode').textContent = c.mode === 'kamera' ? 'Kamera zählt' : 'Nase zählt';
+  $('#counter-switch').textContent = c.mode === 'kamera' ? 'Lieber mit der Nase tippen' : 'Lieber mit der Kamera zählen';
+  if (c.mode === 'nase') {
+    $('#counter-status').textContent = 'Handy unter dein Gesicht legen und bei jedem Liegestütz unten mit der Nase den Bildschirm antippen.';
+    return;
+  }
+  $('#counter-status').textContent = 'Gesichtserkennung lädt … (beim ersten Mal kurz)';
+  const rc = createRepCounter({ onRep: () => { if (counter === c) countRep(); } });
+  try {
+    camModule = camModule || await import('./facecam.js');
+    const stop = await camModule.startFaceCam(video, (size) => {
+      if (counter !== c) return;
+      const t = performance.now();
+      if (size !== null) c.lastSeen = t;
+      rc.update(size, t);
+      const s = rc.state();
+      $('#counter-status').textContent = t - c.lastSeen > 1500 && s.phase !== 'down'
+        ? 'Kein Gesicht zu sehen – Handy flach unter dein Gesicht legen.'
+        : s.phase === 'down' ? 'Unten – jetzt hochdrücken' : 'Bereit – runter mit dir';
+    }, () => counter !== c || gen !== c.gen);
+    if (!stop) return;
+    if (counter !== c || gen !== c.gen) { stop(); return; }
+    c.stop = stop;
+  } catch (err) {
+    if (counter !== c || gen !== c.gen) return;
+    toast(err?.name === 'NotAllowedError' ? 'Kamera nicht erlaubt – ich zähle mit der Nase.' : 'Kamera geht hier nicht – ich zähle mit der Nase.');
+    c.mode = 'nase';
+    startCounterMode();
+  }
+}
+
+function closeCounter(keep) {
+  if (!counter) return;
+  const c = counter;
+  counter = null;
+  c.gen++;
+  c.stop?.();
+  $('#counter').hidden = true;
+  $('#counter-video').hidden = true;
+  if (keep && run && c.n > 0) { run.count = c.n; showCount(); }
+}
+
+$('#count-auto').addEventListener('click', openCounter);
+$('#counter-done').addEventListener('click', (e) => { e.stopPropagation(); closeCounter(true); });
+$('#counter-switch').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!counter) return;
+  counter.mode = counter.mode === 'kamera' ? 'nase' : 'kamera';
+  startCounterMode();
+});
+$('#counter').addEventListener('pointerdown', (e) => {
+  if (!counter || counter.mode !== 'nase' || e.target.closest('button')) return;
+  const t = performance.now();
+  if (t - counter.lastTap < 400) return;
+  counter.lastTap = t;
+  countRep();
+});
+
+/* ---------- Ende ---------- */
 function finish() {
   clearInterval(run.tick);
   run.tick = null;
   stopHold(false);
+  closeCounter(false);
   const items = [...run.results.values()];
   const minutes = trainedMinutes(run.startedAt, run.w.minutes);
   clearPersistedRun();
@@ -477,35 +814,100 @@ function finish() {
   $('#run-clock').textContent = fmtClock((Date.now() - run.startedAt) / 1000);
   $('#run-pos').textContent = 'Fertig';
   $('#run-bar').style.width = '100%';
+  $('#rate-box').hidden = true;
   if (!items.length) {
-    $('#done-title').textContent = 'Training beendet';
+    $('#done-title').textContent = run.mode === 'maxtest' ? 'Max-Test abgebrochen' : 'Training beendet';
     $('#done-sum').textContent = 'Kein Satz eingetragen – es wurde nichts gespeichert.';
     $('#done-changes').innerHTML = '';
     return;
   }
-  $('#done-title').textContent = 'Stark gemacht!';
-  const res = addSession(state, { minutes, items }, new Date());
-  state = res.state;
+  const now = new Date();
+  const startedAt = new Date(run.startedAt);
+  const lines = [];
+  let party = false;
+
+  if (run.mode === 'maxtest') {
+    const it = items[0];
+    const l = blockLevelOf(it);
+    const value = it.sets[0];
+    const prev = state.maxTests.filter((m) => m.pathId === it.pathId && m.levelIdx === it.levelIdx);
+    const prevBest = prev.length ? Math.max(...prev.map((m) => m.value)) : null;
+    state = addMaxTest(state, { pathId: it.pathId, levelIdx: it.levelIdx, value }, now);
+    $('#done-title').textContent = 'Max-Test geschafft';
+    $('#done-sum').textContent = `${l.name}: ${value}${unit(l)}`;
+    if (prevBest !== null && value > prevBest) { lines.push(`<li class="up"><b>Neuer Bestwert!</b> Vorher ${prevBest}${unit(l)}</li>`); party = true; }
+    else if (prevBest !== null) lines.push(`<li>Bestwert bleibt ${prevBest}${unit(l)} – dranbleiben.</li>`);
+    else lines.push('<li>Erster Max-Test auf dieser Stufe. Teste in ein paar Wochen wieder und vergleiche.</li>');
+  } else {
+    const records = findRecords(state.sessions, items);
+    const res = addSession(state, { minutes, items }, now);
+    state = res.state;
+    run.sessionId = state.sessions[state.sessions.length - 1].id;
+    const reps = items.filter((it) => blockLevelOf(it).type !== 'hold').reduce((a, it) => a + it.sets.reduce((x, y) => x + y, 0), 0);
+    const hold = items.filter((it) => blockLevelOf(it).type === 'hold').reduce((a, it) => a + it.sets.reduce((x, y) => x + y, 0), 0);
+    const parts = [`${minutes} min`];
+    if (reps) parts.push(`${reps} Wiederholungen`);
+    if (hold) parts.push(`${hold} s gehalten`);
+    $('#done-title').textContent = 'Stark gemacht!';
+    $('#done-sum').textContent = parts.join(' · ');
+    if (run.mode === 'challenge' && state.challenge.active) {
+      // Zählt für den Tag, an dem die Challenge gestartet wurde (auch über Mitternacht).
+      const before = challengeStatus(state.challenge.active, startedAt);
+      if (sumSets(items) >= run.w.target && !before.doneToday) {
+        state = markChallengeDay(state, startedAt);
+        party = true;
+        lines.push(state.challenge.active
+          ? `<li class="up"><b>Challenge-Tag ${before.day} geschafft!</b> Morgen: ${challengeStatus(state.challenge.active, now).target} ${esc(before.challenge.unit)}</li>`
+          : `<li class="up"><b>Challenge abgeschlossen!</b> ${esc(before.challenge.name)} – alle ${before.challenge.days} Tage.</li>`);
+      } else if (!before.doneToday) {
+        lines.push(`<li class="down">Tagesziel noch nicht erreicht (${sumSets(items)} von ${run.w.target}). Du kannst heute noch einmal starten.</li>`);
+      }
+    }
+    for (const c of res.changes) {
+      const p = getPath(c.pathId);
+      if (c.dir === 'up') { party = true; lines.push(`<li class="up"><b>Neue Stufe!</b> ${esc(p.name)}: ${esc(p.levels[c.from].name)} → ${esc(p.levels[c.to].name)}</li>`); }
+      else lines.push(`<li class="down"><b>Tipp:</b> ${esc(p.levels[c.from].name)} war heute sehr schwer. Unter „Übungen“ kannst du ${esc(p.levels[c.to].name)} wählen.</li>`);
+    }
+    for (const r of records) {
+      const l = getPath(r.pathId).levels[r.levelIdx];
+      party = true;
+      lines.push(`<li class="up"><b>Rekord!</b> ${esc(l.name)}: ${r.value}${unit(l)} (vorher ${r.prev}${unit(l)})</li>`);
+    }
+    $('#rate-box').hidden = false;
+    $$('#rate button').forEach((b) => b.setAttribute('aria-checked', 'false'));
+    $('#rate-note').textContent = 'Danach richte ich das nächste Training aus.';
+  }
+  const ach = syncAchievements(state, now);
+  state = ach.state;
+  for (const id of ach.fresh) {
+    const a = ACHIEVEMENTS.find((x) => x.id === id);
+    party = true;
+    lines.push(`<li class="ach-new"><span aria-hidden="true">${a.icon}</span> <b>Erfolg: ${esc(a.name)}</b> – ${esc(a.desc)}</li>`);
+  }
   save();
-  const reps = items.filter((it) => blockLevelOf(it).type !== 'hold').reduce((a, it) => a + it.sets.reduce((x, y) => x + y, 0), 0);
-  const hold = items.filter((it) => blockLevelOf(it).type === 'hold').reduce((a, it) => a + it.sets.reduce((x, y) => x + y, 0), 0);
-  const parts = [`${minutes} min`];
-  if (reps) parts.push(`${reps} Wiederholungen`);
-  if (hold) parts.push(`${hold} s gehalten`);
-  $('#done-sum').textContent = parts.join(' · ');
-  $('#done-changes').innerHTML = res.changes.map((c) => {
-    const p = getPath(c.pathId);
-    return c.dir === 'up'
-      ? `<li class="up"><b>Neue Stufe!</b> ${esc(p.name)}: ${esc(p.levels[c.from].name)} → ${esc(p.levels[c.to].name)}</li>`
-      : `<li class="down"><b>Tipp:</b> ${esc(p.levels[c.from].name)} war heute sehr schwer. Unter „Übungen“ kannst du ${esc(p.levels[c.to].name)} wählen.</li>`;
-  }).join('');
+  $('#done-changes').innerHTML = lines.join('');
+  say(party ? 'Geschafft! Stark gemacht.' : 'Training geschafft.');
+  if (party) confetti();
 }
 const blockLevelOf = (it) => getPath(it.pathId).levels[it.levelIdx];
 
+$('#rate').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-r]');
+  if (!b || !run?.sessionId) return;
+  const r = Number(b.dataset.r);
+  state = rateSession(state, run.sessionId, r);
+  save();
+  $$('#rate button').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+  $('#rate-note').textContent = r === 1 ? 'Okay – nächstes Mal ein Satz weniger und mehr Pause.'
+    : r === -1 ? 'Gut – nächstes Mal kürzere Pausen. Bleibt es zu leicht, kommt ein Satz dazu.' : 'Super, so bleibt es.';
+});
+
 function closeRun() {
   clearPersistedRun();
+  closeCounter(false);
   if (run?.tick) clearInterval(run.tick);
   run = null;
+  synth?.cancel?.();
   $('#run').hidden = true;
   document.body.style.overflow = '';
   wakeLock?.release?.().catch(() => {});
@@ -529,6 +931,9 @@ function renderSettings() {
   $('#eq-dips').checked = s.dips;
   $('#opt-sound').checked = s.sound;
   $('#opt-vibrate').checked = s.vibrate;
+  $('#opt-voice').checked = s.voice;
+  $('#opt-cooldown').checked = s.cooldown;
+  $('#opt-counter').value = s.counter;
   $('#goal-n').textContent = s.weeklyGoal;
 }
 function setSetting(key, value) {
@@ -543,6 +948,12 @@ $('#eq-bar').addEventListener('change', (e) => setSetting('bar', e.target.checke
 $('#eq-dips').addEventListener('change', (e) => setSetting('dips', e.target.checked));
 $('#opt-sound').addEventListener('change', (e) => { unlockAudio(); setSetting('sound', e.target.checked); });
 $('#opt-vibrate').addEventListener('change', (e) => setSetting('vibrate', e.target.checked));
+$('#opt-voice').addEventListener('change', (e) => {
+  setSetting('voice', e.target.checked);
+  if (e.target.checked) say('Sprachansage ist an.');
+});
+$('#opt-cooldown').addEventListener('change', (e) => setSetting('cooldown', e.target.checked));
+$('#opt-counter').addEventListener('change', (e) => setSetting('counter', e.target.value));
 $('#goal-minus').addEventListener('click', () => setSetting('weeklyGoal', Math.max(1, state.settings.weeklyGoal - 1)));
 $('#goal-plus').addEventListener('click', () => setSetting('weeklyGoal', Math.min(7, state.settings.weeklyGoal + 1)));
 
@@ -587,6 +998,11 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------- Start ---------- */
 recoverRun();
+// Erfolge aus früheren Trainings still nachtragen (ohne Feier).
+{
+  const r = syncAchievements(state, new Date());
+  if (r.fresh.length) { state = r.state; save(); }
+}
 showView('today');
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

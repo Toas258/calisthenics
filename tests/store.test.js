@@ -92,3 +92,57 @@ test('import takes the hold flag from the catalog and drops duplicate ids', () =
   assert.equal(st.sessions[0].items[0].hold, false);
   assert.equal(st.sessions[0].items[1].hold, true);
 });
+
+import { rateSession, addMaxTest, startChallenge, markChallengeDay, syncAchievements } from '../src/store.js';
+
+test('rating, max tests and challenges are stored and survive import', () => {
+  let st = addSession(defaultState(), { minutes: 5, items: [{ pathId: 'push', levelIdx: 0, sets: [5, 5] }] }, now).state;
+  st = rateSession(st, st.sessions[0].id, -1);
+  assert.equal(st.sessions[0].rating, -1);
+  st = addMaxTest(st, { pathId: 'push', levelIdx: 2, value: 17 }, now);
+  assert.deepEqual(st.maxTests.map((m) => [m.pathId, m.levelIdx, m.value]), [['push', 2, 17]]);
+  st = startChallenge(st, 'push30', now);
+  st = markChallengeDay(st, now);
+  st = markChallengeDay(st, now); // gleicher Tag zählt nur einmal
+  assert.deepEqual(st.challenge.active.done, ['2026-11-28']);
+  const store = createStore(mem());
+  const back = store.importJson(store.exportJson(st));
+  assert.equal(back.sessions[0].rating, -1);
+  assert.equal(back.maxTests.length, 1);
+  assert.deepEqual(back.challenge.active.done, ['2026-11-28']);
+});
+
+test('a finished challenge moves to completed', () => {
+  let st = startChallenge(defaultState(), 'plank30', now);
+  st = { ...st, challenge: { ...st.challenge, active: { ...st.challenge.active, done: Array.from({ length: 29 }, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`) } } };
+  st = markChallengeDay(st, now);
+  assert.equal(st.challenge.active, null);
+  assert.deepEqual(st.challenge.completed.map((c) => c.id), ['plank30']);
+});
+
+test('syncAchievements returns only fresh ones and remembers them', () => {
+  const st0 = addSession(defaultState(), { minutes: 5, items: [{ pathId: 'push', levelIdx: 3, sets: [5] }] }, now).state;
+  const r1 = syncAchievements(st0, now);
+  assert.ok(r1.fresh.includes('first') && r1.fresh.includes('realpush'));
+  assert.ok(r1.state.achievements.first);
+  assert.deepEqual(syncAchievements(r1.state, now).fresh, []);
+});
+
+test('import drops unknown challenge and bad max tests', () => {
+  const store = createStore(mem());
+  const raw = { version: 1, settings: {}, levels: {}, sessions: [], maxTests: [{ pathId: 'x', levelIdx: 0, value: 3, date: now.toISOString() }, { pathId: 'push', levelIdx: 0, value: 'a', date: now.toISOString() }], challenge: { active: { id: 'nope', start: 'x', done: [] }, completed: [] }, achievements: { first: 'kaputt', five: now.toISOString() } };
+  const st = store.importJson(JSON.stringify(raw));
+  assert.deepEqual(st.maxTests, []);
+  assert.equal(st.challenge.active, null);
+  assert.deepEqual(Object.keys(st.achievements), ['five']);
+});
+
+test('import drops zero max tests and finishes over-full challenges', () => {
+  const store = createStore(mem());
+  const st = store.importJson(JSON.stringify({ version: 1, levels: {}, sessions: [],
+    maxTests: [{ pathId: 'push', levelIdx: 0, value: 0, date: '2026-11-01T10:00:00Z' }],
+    challenge: { active: { id: 'push30', start: '2026-10-01', done: Array.from({ length: 30 }, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`) }, completed: [] } }));
+  assert.equal(st.maxTests.length, 0);
+  assert.equal(st.challenge.active, null);
+  assert.equal(st.challenge.completed.length, 1);
+});

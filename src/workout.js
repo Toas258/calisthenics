@@ -39,7 +39,7 @@ function rotate(arr, k) {
  * @param {{minutes:number, focus:string, paths:object[], levels:Object<string,number>, day:number}} o
  * @returns {{minutes, focus, warmup:boolean, warmupSec:number, blocks:{pathId, levelIdx, level, sets, rest}[]}}
  */
-export function buildWorkout({ minutes, focus, paths, levels, day = 0 }) {
+export function buildWorkout({ minutes, focus, paths, levels, day = 0, adjust = null }) {
   const cfg = PLAN[minutes] || PLAN[10];
   const areas = (FOCUS.find((f) => f.id === focus) || FOCUS[0]).areas;
   // Abwechselnd aus jedem Bereich wählen, jeden Tag mit anderen Linien beginnen.
@@ -50,7 +50,12 @@ export function buildWorkout({ minutes, focus, paths, levels, day = 0 }) {
   const blocks = order.slice(0, cfg.n).map((p) => {
     const levelIdx = clampLevel(p, levels[p.id]);
     const level = p.levels[levelIdx];
-    return { pathId: p.id, levelIdx, level, sets: Math.min(cfg.sets, level.sets), rest: cfg.rest };
+    const sets = Math.min(cfg.sets, level.sets);
+    // „Wie war's?“ vom letzten Mal: vor dem Zeit-Zuschnitt, damit die Dauer stimmt.
+    // Nie unter 2 Sätze, wenn der Plan 2 hat – sonst wäre kein Aufstieg mehr möglich.
+    const adjSets = adjust ? Math.max(Math.min(sets, 2), Math.min(4, sets + (adjust.setDelta || 0))) : sets;
+    const rest = adjust ? Math.max(15, cfg.rest + (adjust.restDelta || 0)) : cfg.rest;
+    return { pathId: p.id, levelIdx, level, sets: adjSets, rest };
   });
   // Aufwärmen: bei 10 Minuten 3 Bewegungen (1 min), ab 20 Minuten alle 6 (2 min).
   const warmupSec = minutes >= 20 ? 120 : minutes >= 10 ? 60 : 0;

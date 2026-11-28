@@ -112,6 +112,17 @@ export const WARMUP = [
   { name: 'Hampelmann', sec: 20 },
 ];
 
+// Zum Abschluss: ruhig dehnen, je 30 Sekunden.
+export const STRETCH = [
+  { name: 'Brust an der Wand dehnen', sec: 30 },
+  { name: 'Hüftbeuger im Ausfallschritt', sec: 30 },
+  { name: 'Beinrückseite im Sitzen', sec: 30 },
+  { name: 'Kindhaltung', sec: 30 },
+];
+
+/** Bei diesen Stufen zeigt das Gesicht zum Boden: Hier kann der Zähler (Kamera oder Nase) helfen. */
+export const canCount = (pathId, levelIdx) => pathId === 'push' && levelIdx >= 2;
+
 export const AREA_NAMES = { oben: 'Oberkörper', unten: 'Beine', rumpf: 'Rumpf' };
 export const NEEDS_NAMES = { bar: 'Klimmzugstange', dips: 'Barren oder zwei stabile Stühle' };
 
