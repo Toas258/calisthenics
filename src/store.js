@@ -1,0 +1,120 @@
+// Zustand, Speicherung (localStorage) und Morgen-Rückmeldung. Kein DOM.
+import { formatHHMM, addMinutes } from './sleep.js';
+import { updateLatency, estimateCycle } from './learn.js';
+
+const KEY = 'wecker.v1';
+const HOUR = 3_600_000;
+export const CHECKIN_HOURS = 18;
+const IMPORT_ERROR = 'Datei ist keine gültige Wecker-Sicherung';
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  goalMin: 480,
+  windowMin: 20,
+  snoozeMin: 9,
+  maxSnooze: 2,
+  shortcutName: 'Wecker stellen',
+  latencyMin: 15,
+  cycleMin: 90,
+});
+
+export function defaultState() {
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, plans: [], entries: [], lastWakeByWeekday: {}, lastTipDate: null };
+}
+
+function normalize(raw) {
+  const base = defaultState();
+  return {
+    version: 1,
+    settings: { ...base.settings, ...(raw.settings || {}) },
+    plans: Array.isArray(raw.plans) ? raw.plans : [],
+    entries: Array.isArray(raw.entries) ? raw.entries : [],
+    lastWakeByWeekday: raw.lastWakeByWeekday && typeof raw.lastWakeByWeekday === 'object' ? raw.lastWakeByWeekday : {},
+    lastTipDate: typeof raw.lastTipDate === 'string' ? raw.lastTipDate : null,
+  };
+}
+
+export function createStore(storage) {
+  return {
+    load() {
+      try {
+        const raw = JSON.parse(storage.getItem(KEY));
+        return raw && raw.version === 1 ? normalize(raw) : defaultState();
+      } catch {
+        return defaultState();
+      }
+    },
+    save(state) {
+      storage.setItem(KEY, JSON.stringify(state));
+    },
+    exportJson(state) {
+      return JSON.stringify(state, null, 2);
+    },
+    importJson(text) {
+      let raw;
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        throw new Error(IMPORT_ERROR);
+      }
+      const ok = raw && raw.version === 1 && raw.settings && typeof raw.settings === 'object'
+        && Array.isArray(raw.plans) && Array.isArray(raw.entries);
+      if (!ok) throw new Error(IMPORT_ERROR);
+      const state = normalize(raw);
+      this.save(state);
+      return state;
+    },
+  };
+}
+
+const newId = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+
+export function addPlan(state, { bedtime, onset, wake, latest }, now) {
+  const plan = {
+    id: newId(),
+    bedtime: bedtime.toISOString(),
+    onset: onset.toISOString(),
+    wake: wake.toISOString(),
+    latest: latest.toISOString(),
+    createdAt: now.toISOString(),
+    rated: false,
+  };
+  return {
+    ...state,
+    plans: [...state.plans, plan].slice(-200),
+    lastWakeByWeekday: { ...state.lastWakeByWeekday, [latest.getDay()]: formatHHMM(latest) },
+  };
+}
+
+export function pendingCheckin(state, now) {
+  const t = now.getTime();
+  const open = state.plans.filter((p) => {
+    const w = new Date(p.wake).getTime();
+    return !p.rated && w <= t && t < w + CHECKIN_HOURS * HOUR;
+  });
+  if (!open.length) return null;
+  return open.reduce((a, b) => (new Date(b.wake) > new Date(a.wake) ? b : a));
+}
+
+export function recordCheckin(state, planId, { rating, latencyMin }, now) {
+  const plan = state.plans.find((p) => p.id === planId);
+  if (!plan) return state;
+  const entry = {
+    planId,
+    onset: addMinutes(new Date(plan.bedtime), latencyMin).toISOString(),
+    wake: plan.wake,
+    rating,
+    latencyMin,
+  };
+  const entries = [...state.entries, entry];
+  const settings = {
+    ...state.settings,
+    latencyMin: updateLatency(state.settings.latencyMin, latencyMin),
+    cycleMin: estimateCycle(entries, state.settings.cycleMin),
+  };
+  return {
+    ...state,
+    settings,
+    entries,
+    plans: state.plans.map((p) => (p.id === planId ? { ...p, rated: true, ratedAt: now.toISOString() } : p)),
+  };
+}
