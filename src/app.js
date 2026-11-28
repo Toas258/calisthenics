@@ -3,8 +3,9 @@ import { PATHS, WARMUP, STRETCH, NEEDS_NAMES, availablePaths, getPath, clampLeve
 import { buildWorkout, estimateSec, FOCUS, DURATIONS } from './workout.js';
 import {
   createStore, addSession, setLevel, deleteSession, defaultState, rateSession, addMaxTest,
-  startChallenge, stopChallenge, markChallengeDay, syncAchievements,
+  startChallenge, stopChallenge, markChallengeDay, syncAchievements, addGoal, removeGoal, syncGoals, syncMonth,
 } from './store.js';
+import { GOAL_TEMPLATES, goalProgress, goalText, daysLeft, monthChallenge, xpTotal, levelInfo } from './goals.js';
 import { streak, weekCount, totals, weeklyVolume, heatmap, dayKey, pathHistory } from './progress.js';
 import { levelProgress, findRecords, ACHIEVEMENTS, weekStreak, CHALLENGES, challengeStatus, planAdjust } from './motivation.js';
 import { figureSvg } from './figures.js';
@@ -106,6 +107,9 @@ function renderToday() {
     ? `<span aria-hidden="true">📅</span> <b>${ws.weeks}</b> ${ws.weeks === 1 ? 'Woche' : 'Wochen'} Ziel in Folge${ws.shields ? ` · <span title="Schutz: überbrückt eine verpasste Woche">${'🛡️'.repeat(ws.shields)}</span>` : ''}`
     : '';
 
+  renderRank();
+  renderGoals(now);
+  renderMonth(now);
   renderChallenge(now);
 
   $('#durations').innerHTML = DURATIONS.map((m) => `<button type="button" class="chip" role="radio" aria-checked="${m === choice.minutes}" data-m="${m}"><b>${m}</b><small>${DURATION_NAMES[m]}</small></button>`).join('');
@@ -132,6 +136,121 @@ function renderToday() {
   }
 }
 
+function renderRank() {
+  const li = levelInfo(xpTotal(state));
+  $('#rank-card').innerHTML = `<span class="rank-badge">${li.level}</span><div class="grow"><div class="rank-top"><b>Level ${li.level} · ${esc(li.rank)}</b><span class="muted small">${li.into}/${li.need} Punkte</span></div><div class="pbar small-bar"><i style="width:${Math.round(li.pct * 100)}%"></i></div></div>`;
+}
+$('#rank-card').addEventListener('click', () => toast('Punkte gibt es für jede Wiederholung, Haltezeit, Trainings, Challenges, Ziele und Erfolge.'));
+
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+function renderMonth(now) {
+  const m = monthChallenge(state.sessions, now, state.settings.weeklyGoal);
+  const name = MONTHS[now.getMonth()];
+  $('#month-card').innerHTML = `<div class="card-head"><h2>${name}-Challenge</h2><span class="pill">${m.finished ? 'Geschafft 🏅' : `noch ${m.daysLeft} ${m.daysLeft === 1 ? 'Tag' : 'Tage'}`}</span></div>
+    <p class="muted small">${m.target} Trainings in diesem Monat – etwas mehr als zuletzt. Du hast <b>${m.done}</b>.</p>
+    <div class="pbar"><i style="width:${Math.round(m.pct * 100)}%"></i></div>`;
+}
+
+function goalLine(g, now) {
+  const p = goalProgress(state, g);
+  const dl = daysLeft(g, now);
+  const unitTxt = g.kind === 'level' ? `Stufe ${p.value}/${p.target}` : `${fmtNum(p.value)}/${fmtNum(p.target)}`;
+  const due = g.doneAt ? `geschafft am ${new Date(g.doneAt).toLocaleDateString('de-DE')}`
+    : dl === null ? '' : dl < 0 ? 'Frist vorbei – weiter geht\'s trotzdem' : dl === 0 ? 'Frist: heute' : `noch ${dl} ${dl === 1 ? 'Tag' : 'Tage'}`;
+  return `<li class="goal${g.doneAt ? ' done' : ''}"><div class="goal-top"><b>${g.doneAt ? '✓ ' : ''}${esc(goalText(g))}</b><button type="button" class="del" data-goal-del="${esc(g.id)}" aria-label="Ziel löschen">×</button></div>
+    <div class="pbar small-bar"><i style="width:${Math.round((g.doneAt ? 1 : p.pct) * 100)}%"></i></div>
+    <div class="muted small">${unitTxt}${due ? ' · ' + due : ''}</div></li>`;
+}
+
+function renderGoals(now) {
+  const goals = state.goals || [];
+  const open = goals.filter((g) => !g.doneAt);
+  const done = goals.filter((g) => g.doneAt).slice(-3).reverse();
+  $('#goals-card').innerHTML = `<div class="card-head"><h2>Deine Ziele</h2><button type="button" class="link" id="goal-add">+ Ziel</button></div>
+    ${open.length ? `<ul class="goal-list">${open.map((g) => goalLine(g, now)).join('')}</ul>` : '<p class="muted small">Setz dir ein Ziel, zum Beispiel den ersten Klimmzug oder 50 Liegestütze am Stück. Die App zeigt dir, wie nah du dran bist.</p>'}
+    ${done.length ? `<details class="goal-done"><summary class="muted small">${goals.filter((g) => g.doneAt).length} erreicht</summary><ul class="goal-list">${done.map((g) => goalLine(g, now)).join('')}</ul></details>` : ''}`;
+}
+
+$('#goals-card').addEventListener('click', (e) => {
+  if (e.target.closest('#goal-add')) { openGoalSheet(); return; }
+  const del = e.target.closest('[data-goal-del]');
+  if (del && confirm('Dieses Ziel löschen?')) {
+    state = removeGoal(state, del.dataset.goalDel);
+    save();
+    renderToday();
+  }
+});
+
+/* ---------- Ziel anlegen ---------- */
+const eqOk = (needs) => !needs || state.settings[needs];
+function openGoalSheet() {
+  const now = new Date();
+  const have = new Set((state.goals || []).filter((g) => !g.doneAt).map((g) => goalText(g)));
+  $('#gs-templates').innerHTML = GOAL_TEMPLATES.filter((t) => eqOk(t.needs) && !have.has(goalText(t))).map((t) => {
+    const p = goalProgress(state, { ...t, createdAt: now.toISOString() });
+    return `<button type="button" class="tpl" data-tpl="${t.id}"><span class="tpl-icon" aria-hidden="true">${t.icon}</span><span class="grow">${esc(goalText(t))}</span>${p.done ? '<small class="muted">schon geschafft</small>' : ''}</button>`;
+  }).join('');
+  $('#gf-path').innerHTML = availablePaths(state.settings).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('#gf-path').value = 'push';
+  delete $('#gf-level').dataset.path;
+  $('#gf-deadline').min = dayKey(now);
+  $('#gf-deadline').value = '';
+  $('#gf-error').textContent = '';
+  syncGoalForm();
+  $('#goal-sheet').hidden = false;
+}
+function syncGoalForm() {
+  const p = getPath($('#gf-path').value);
+  const kind = $('#gf-kind').value;
+  const keep = $('#gf-level').dataset.path === p.id && $('#gf-level').value !== '' ? Number($('#gf-level').value) : null;
+  $('#gf-level').dataset.path = p.id;
+  $('#gf-level').innerHTML = p.levels.map((l, i) => `<option value="${i}">${i + 1}. ${esc(l.name)}</option>`).join('');
+  $('#gf-level').value = String(keep !== null && keep < p.levels.length ? keep : clampLevel(p, state.levels[p.id]));
+  $('#gf-level-wrap').hidden = kind === 'total';
+  $('#gf-target-wrap').hidden = kind === 'level';
+  const l = p.levels[Number($('#gf-level').value)];
+  $('#gf-target-label').textContent = kind === 'total' ? 'Wiederholungen bzw. Sekunden insgesamt' : l.type === 'hold' ? 'Sekunden' : 'Wiederholungen';
+  const g = readGoalForm();
+  $('#gf-preview').textContent = g ? `Ziel: ${goalText(g)}` : '';
+}
+function readGoalForm() {
+  const kind = $('#gf-kind').value;
+  const g = { kind, pathId: $('#gf-path').value, level: Number($('#gf-level').value), target: Math.round(Number($('#gf-target').value)) };
+  if (kind === 'level') delete g.target;
+  if (kind === 'total') delete g.level;
+  if (kind !== 'level' && !(g.target > 0 && g.target <= 100000)) return null;
+  return g;
+}
+function addGoalAndClose(g) {
+  const before = (state.goals || []).length;
+  state = addGoal(state, { ...g, deadline: $('#gf-deadline').value || null }, new Date());
+  if (state.goals.length === before) {
+    const open = state.goals.filter((x) => !x.doneAt).length;
+    $('#gf-error').textContent = open >= 12 ? 'Du hast schon 12 offene Ziele. Lösch erst eins.' : 'Dieses Ziel passt nicht – bitte Angaben prüfen.';
+    return;
+  }
+  const r = syncGoals(state, new Date());
+  state = r.state;
+  save();
+  $('#goal-sheet').hidden = true;
+  renderToday();
+  toast(r.fresh.length ? 'Ziel angelegt – und schon geschafft! 🎉' : 'Ziel angelegt. Los geht\'s!');
+}
+['#gf-path', '#gf-kind', '#gf-level'].forEach((id) => $(id).addEventListener('change', syncGoalForm));
+$('#gf-target').addEventListener('input', syncGoalForm);
+$('#gf-add').addEventListener('click', () => {
+  const g = readGoalForm();
+  if (!g) { $('#gf-error').textContent = 'Bitte eine Zahl zwischen 1 und 100.000 eingeben.'; return; }
+  addGoalAndClose(g);
+});
+$('#gs-templates').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tpl]');
+  if (!b) return;
+  const t = GOAL_TEMPLATES.find((x) => x.id === b.dataset.tpl);
+  addGoalAndClose({ kind: t.kind, pathId: t.pathId, level: t.level, target: t.target });
+});
+$('#gs-close').addEventListener('click', () => { $('#goal-sheet').hidden = true; });
+
 const hasCooldown = (minutes) => state.settings.cooldown && minutes >= 10;
 
 function challengeLevel(c) {
@@ -144,16 +263,18 @@ function renderChallenge(now) {
   const card = $('#challenge-card');
   if (!a) {
     const doneN = state.challenge.completed.length;
-    card.innerHTML = `<div class="card-head"><h2>30-Tage-Challenge</h2>${doneN ? `<span class="pill">${doneN} geschafft</span>` : ''}</div>
+    card.innerHTML = `<div class="card-head"><h2>Challenges</h2>${doneN ? `<span class="pill">${doneN} geschafft</span>` : ''}</div>
       <p class="muted small">Jeden Tag ein bisschen mehr. Verpasste Tage sind kein Problem – es geht einfach mit dem nächsten Tag weiter.</p>
-      <div class="ch-list">${CHALLENGES.map((c) => `<button type="button" class="ch-opt" data-ch="${c.id}"><b>${esc(c.name)}</b><small>${c.base} → ${c.base + c.step * (c.days - 1)} ${esc(c.unit)}</small></button>`).join('')}</div>`;
+      <div class="ch-list">${CHALLENGES.filter((c) => eqOk(c.needs)).map((c) => `<button type="button" class="ch-opt" data-ch="${c.id}"><span><b>${esc(c.name)}</b>${c.desc ? `<small class="ch-desc">${esc(c.desc)}</small>` : ''}</span><small>${c.kind === 'workout' ? `${c.days} Tage` : `${c.base} → ${c.base + c.step * (c.days - 1)} ${esc(c.unit)}`}</small></button>`).join('')}</div>`;
     return;
   }
   const s = challengeStatus(a, now);
   const c = s.challenge;
   card.innerHTML = `<div class="card-head"><h2>${esc(c.name)}</h2><span class="pill">Tag ${s.doneToday ? s.done : s.day}/${c.days}</span></div>
     <div class="pbar"><i style="width:${Math.round((s.done / c.days) * 100)}%"></i></div>
-    <p class="muted small">${s.doneToday ? `Heute erledigt ✓ Morgen: ${c.base + c.step * s.done} ${esc(c.unit)}.` : `Heute: <b>${s.target} ${esc(c.unit)}</b> insgesamt, in so vielen Sätzen wie du brauchst.`}</p>
+    <p class="muted small">${c.kind === 'workout'
+    ? (s.doneToday ? 'Heute erledigt ✓ Morgen wieder ein Training.' : 'Heute: <b>ein Training</b>, egal welche Dauer.')
+    : s.doneToday ? `Heute erledigt ✓ Morgen: ${c.base + c.step * s.done} ${esc(c.unit)}.` : `Heute: <b>${s.target} ${esc(c.unit)}</b> insgesamt, in so vielen Sätzen wie du brauchst.`}</p>
     <div class="row">${s.doneToday ? '' : '<button type="button" class="btn primary" id="ch-go">Jetzt machen</button>'}<button type="button" class="link danger" id="ch-stop">Aufgeben</button></div>`;
 }
 
@@ -165,7 +286,10 @@ $('#challenge-card').addEventListener('click', (e) => {
     renderToday();
     return;
   }
-  if (e.target.closest('#ch-go')) startRun('challenge');
+  if (e.target.closest('#ch-go')) {
+    const c = CHALLENGES.find((x) => x.id === state.challenge.active?.id);
+    startRun(c?.kind === 'workout' ? 'normal' : 'challenge');
+  }
   if (e.target.closest('#ch-stop') && confirm('Challenge wirklich aufgeben? Dein Fortschritt darin geht verloren.')) {
     state = stopChallenge(state);
     save();
@@ -275,6 +399,10 @@ function renderProgress() {
     return `<div class="ach-item${on ? ' on' : ''}" title="${esc(a.desc + when)}"><span class="ach-icon" aria-hidden="true">${a.icon}</span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div>`;
   }).join('');
 
+  const months = Object.keys(state.months || {}).sort().reverse();
+  $('#month-badges').innerHTML = months.length
+    ? months.map((k) => { const [y, m] = k.split('-').map(Number); return `<span class="mbadge">🏅 ${MONTHS[m - 1].slice(0, 3)} ${y}</span>`; }).join('')
+    : '<span class="muted small">Schaffe eine Monats-Challenge, dann erscheint hier ein Abzeichen.</span>';
   const groups = new Map();
   for (const m of state.maxTests) {
     const k = `${m.pathId}:${m.levelIdx}`;
@@ -456,10 +584,14 @@ function recoverRun() {
   const when = new Date(saved.startedAt);
   const res = addSession(state, { minutes: Number.isFinite(saved.planned) ? saved.planned : 10, items }, when);
   state = res.state;
-  if (saved.mode === 'challenge' && state.challenge.active && dayKey(when) === dayKey(new Date())) {
+  if (state.challenge.active && dayKey(when) === dayKey(new Date())) {
     const s = challengeStatus(state.challenge.active, when);
-    if (sumSets(items) >= s.target) state = markChallengeDay(state, when);
+    const isWorkout = s.challenge.kind === 'workout';
+    if ((saved.mode === 'challenge' && !isWorkout && sumSets(items) >= s.target) || (saved.mode !== 'challenge' && isWorkout)) state = markChallengeDay(state, when);
   }
+  state = syncGoals(state, new Date()).state;
+  state = syncMonth(state, when).state; // falls das Training noch im Vormonat lag
+  state = syncMonth(state, new Date()).state;
   state = syncAchievements(state, new Date()).state;
   save();
   toast('Dein unterbrochenes Training wurde gespeichert.');
@@ -825,6 +957,7 @@ function finish() {
   const startedAt = new Date(run.startedAt);
   const lines = [];
   let party = false;
+  const xpBefore = xpTotal(state);
 
   if (run.mode === 'maxtest') {
     const it = items[0];
@@ -863,6 +996,16 @@ function finish() {
         lines.push(`<li class="down">Tagesziel noch nicht erreicht (${sumSets(items)} von ${run.w.target}). Du kannst heute noch einmal starten.</li>`);
       }
     }
+    if (run.mode === 'normal' && state.challenge.active) {
+      const before = challengeStatus(state.challenge.active, startedAt);
+      if (before.challenge.kind === 'workout' && !before.doneToday) {
+        state = markChallengeDay(state, startedAt);
+        party = true;
+        lines.push(state.challenge.active
+          ? `<li class="up"><b>${esc(before.challenge.name)}: Tag ${before.day} geschafft!</b></li>`
+          : `<li class="up"><b>Challenge abgeschlossen!</b> ${esc(before.challenge.name)}</li>`);
+      }
+    }
     for (const c of res.changes) {
       const p = getPath(c.pathId);
       if (c.dir === 'up') { party = true; lines.push(`<li class="up"><b>Neue Stufe!</b> ${esc(p.name)}: ${esc(p.levels[c.from].name)} → ${esc(p.levels[c.to].name)}</li>`); }
@@ -877,6 +1020,12 @@ function finish() {
     $$('#rate button').forEach((b) => b.setAttribute('aria-checked', 'false'));
     $('#rate-note').textContent = 'Danach richte ich das nächste Training aus.';
   }
+  const goals = syncGoals(state, now);
+  state = goals.state;
+  for (const g of goals.fresh) { party = true; lines.push(`<li class="ach-new"><span aria-hidden="true">🎯</span> <b>Ziel erreicht:</b> ${esc(goalText(g))}</li>`); }
+  const month = syncMonth(state, now);
+  state = month.state;
+  if (month.fresh) { party = true; lines.push(`<li class="ach-new"><span aria-hidden="true">🏅</span> <b>${MONTHS[now.getMonth()]}-Challenge geschafft!</b></li>`); }
   const ach = syncAchievements(state, now);
   state = ach.state;
   for (const id of ach.fresh) {
@@ -885,6 +1034,10 @@ function finish() {
     lines.push(`<li class="ach-new"><span aria-hidden="true">${a.icon}</span> <b>Erfolg: ${esc(a.name)}</b> – ${esc(a.desc)}</li>`);
   }
   save();
+  const xpAfter = xpTotal(state);
+  const lvA = levelInfo(xpBefore), lvB = levelInfo(xpAfter);
+  if (lvB.level > lvA.level) { party = true; lines.unshift(`<li class="up"><b>Level ${lvB.level} erreicht!</b>${lvB.rank !== lvA.rank ? ` Neuer Rang: ${esc(lvB.rank)}` : ''}</li>`); }
+  if (xpAfter > xpBefore) lines.unshift(`<li class="xp">+${fmtNum(xpAfter - xpBefore)} Punkte · Level ${lvB.level} · ${esc(lvB.rank)}</li>`);
   $('#done-changes').innerHTML = lines.join('');
   say(party ? 'Geschafft! Stark gemacht.' : 'Training geschafft.');
   if (party) confetti();
@@ -1000,8 +1153,11 @@ document.addEventListener('keydown', (e) => {
 recoverRun();
 // Erfolge aus früheren Trainings still nachtragen (ohne Feier).
 {
-  const r = syncAchievements(state, new Date());
-  if (r.fresh.length) { state = r.state; save(); }
+  const g = syncGoals(state, new Date());
+  const m = syncMonth(g.state, new Date());
+  const a = syncAchievements(m.state, new Date());
+  state = a.state;
+  if (g.fresh.length || m.fresh || a.fresh.length) save();
 }
 showView('today');
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

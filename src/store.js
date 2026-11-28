@@ -2,6 +2,7 @@
 import { getPath, clampLevel } from './exercises.js';
 import { evaluate, dayKey } from './progress.js';
 import { CHALLENGES, ACHIEVEMENTS, unlockedAchievements } from './motivation.js';
+import { validGoal, goalProgress, monthChallenge } from './goals.js';
 
 const KEY = 'calisthenics.v1';
 const IMPORT_ERROR = 'Datei ist keine gültige Calisthenics-Sicherung';
@@ -19,7 +20,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 export function defaultState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, levels: {}, sessions: [], maxTests: [], challenge: { active: null, completed: [] }, achievements: {} };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, levels: {}, sessions: [], maxTests: [], challenge: { active: null, completed: [] }, achievements: {}, goals: [], months: {} };
 }
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -101,6 +102,26 @@ function cleanAchievements(raw) {
   return out;
 }
 
+const MAX_GOALS = 12;
+function cleanGoals(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  return raw.filter((g) => g && typeof g.id === 'string' && !seen.has(g.id) && seen.add(g.id) && validGoal(g) && validDate(g.createdAt))
+    .map((g) => {
+      const out = { id: g.id, kind: g.kind, pathId: g.pathId, createdAt: new Date(g.createdAt).toISOString(), deadline: dayStr(g.deadline) ? g.deadline : null, doneAt: validDate(g.doneAt) ? g.doneAt : null };
+      if (g.kind !== 'total') out.level = g.level;
+      if (g.kind !== 'level') out.target = g.target;
+      return out;
+    }).slice(-500);
+}
+
+function cleanMonths(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) if (/^\d{4}-\d\d$/.test(k) && validDate(v)) out[k] = v;
+  return out;
+}
+
 function normalize(raw) {
   return {
     version: 1,
@@ -110,6 +131,8 @@ function normalize(raw) {
     maxTests: cleanMaxTests(raw.maxTests),
     challenge: cleanChallenge(raw.challenge),
     achievements: cleanAchievements(raw.achievements),
+    goals: cleanGoals(raw.goals),
+    months: cleanMonths(raw.months),
   };
 }
 
@@ -226,4 +249,38 @@ export function syncAchievements(state, now) {
   const achievements = { ...state.achievements };
   for (const id of fresh) achievements[id] = now.toISOString();
   return { state: { ...state, achievements }, fresh };
+}
+
+/** Neues Ziel anlegen. Höchstens 12 offene Ziele. */
+export function addGoal(state, { kind, pathId, level, target, deadline = null }, now) {
+  const g = { id: newId(), kind, pathId, createdAt: now.toISOString(), deadline: dayStr(deadline) ? deadline : null, doneAt: null };
+  if (kind !== 'total') g.level = level;
+  if (kind !== 'level') g.target = target;
+  const goals = state.goals || [];
+  if (!validGoal(g) || goals.filter((x) => !x.doneAt).length >= MAX_GOALS) return state;
+  return { ...state, goals: [...goals, g] };
+}
+
+export function removeGoal(state, id) {
+  return { ...state, goals: (state.goals || []).filter((g) => g.id !== id) };
+}
+
+/** Erreichte Ziele abhaken; fresh enthält nur die gerade geschafften. */
+export function syncGoals(state, now) {
+  const fresh = [];
+  const goals = (state.goals || []).map((g) => {
+    if (g.doneAt || !goalProgress(state, g).done) return g;
+    const d = { ...g, doneAt: now.toISOString() };
+    fresh.push(d);
+    return d;
+  });
+  return fresh.length ? { state: { ...state, goals }, fresh } : { state, fresh };
+}
+
+/** Monats-Challenge geschafft? Einmal pro Monat merken. */
+export function syncMonth(state, now) {
+  const m = monthChallenge(state.sessions, now, state.settings.weeklyGoal);
+  const months = state.months || {};
+  if (!m.finished || months[m.key]) return { state, fresh: false };
+  return { state: { ...state, months: { ...months, [m.key]: now.toISOString() } }, fresh: true };
 }

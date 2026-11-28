@@ -11,7 +11,11 @@ Eine private Trainings-App für Übungen mit dem eigenen Körpergewicht. Sie eig
 
    Die App stellt das Training passend zusammen und wechselt die Übungen von Mal zu Mal. Der Ring zeigt dein Wochenziel, die Flamme zeigt, wie viele Tage am Stück du trainiert hast. Darunter steht, wie viele Wochen in Folge du dein Wochenziel geschafft hast. Alle 4 geschafften Wochen bekommst du einen Schutz 🛡️, der eine verpasste Woche überbrückt.
 
-   Außerdem gibt es **30-Tage-Challenges** für Liegestütze, Kniebeugen und Rumpf. Jeden Tag ein bisschen mehr; verpasste Tage brechen nichts ab.
+   Außerdem auf „Heute“:
+   - **Level und Rang:** Für jede Wiederholung, Haltezeit, jedes Training, jede Challenge, jedes Ziel und jeden Erfolg gibt es Punkte. Vom Anfänger bis zur Legende.
+   - **Deine Ziele:** Wähle eine Vorlage wie „Erster Klimmzug“, „50 Liegestütze am Stück“ oder „1.000 Kniebeugen sammeln“ oder leg ein eigenes Ziel an, auf Wunsch mit Frist. Ein Balken zeigt, wie nah du dran bist.
+   - **Monats-Challenge:** Etwas mehr Trainings als im letzten Monat. Geschaffte Monate gibt es als Abzeichen.
+   - **Challenges:** 7 Tage Starter, 30 Tage Liegestütz, 100 Liegestütze in 3 Wochen, Kniebeuge, Rumpf, Po, Rudern, Klimmzug (mit Stange) und 21 Tage Handstand. Jeden Tag ein bisschen mehr; verpasste Tage brechen nichts ab.
 2. **Training:** Pro Satz siehst du die Übung als animierte Figur, eine kurze Anleitung und den Zielbereich, zum Beispiel 8–20.
    - Du trägst ein, wie viele Wiederholungen du geschafft hast.
    - Bei Halte-Übungen startest du die Stoppuhr.

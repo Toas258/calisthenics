@@ -45,6 +45,8 @@
         </div>
       </div>
 
+      <button type="button" class="card rank-card" id="rank-card" aria-label="Dein Level"></button>
+
       <div class="card">
         <div class="card-head"><h2>Training starten</h2><span class="pill" id="est"></span></div>
         <div class="chips" id="durations" role="radiogroup" aria-label="Dauer"></div>
@@ -53,6 +55,10 @@
         <p class="muted small" id="adjust-note"></p>
         <button id="start" class="btn primary block" type="button">Los geht's</button>
       </div>
+
+      <div class="card" id="goals-card"></div>
+
+      <div class="card" id="month-card"></div>
 
       <div class="card" id="challenge-card"></div>
 
@@ -80,6 +86,8 @@
       <div class="card">
         <div class="card-head"><h2>Erfolge</h2><span class="pill" id="ach-count"></span></div>
         <div class="ach" id="ach"></div>
+        <div class="label" style="margin-top:14px">Monats-Abzeichen</div>
+        <div class="mbadges" id="month-badges"></div>
       </div>
       <div class="card">
         <div class="card-head"><h2>Max-Tests</h2></div>
@@ -205,6 +213,27 @@
       <p class="muted small" id="ps-muscles"></p>
       <div id="ps-max"></div>
       <ol class="levels-list" id="ps-levels"></ol>
+    </div>
+  </div>
+
+  <!-- ZIEL HINZUFÜGEN -->
+  <div id="goal-sheet" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="gs-title">
+    <div class="sheet">
+      <div class="card-head"><h2 id="gs-title">Neues Ziel</h2><button id="gs-close" class="link" type="button">Schließen</button></div>
+      <div class="label">Beliebte Ziele</div>
+      <div class="tpl-list" id="gs-templates"></div>
+      <div class="label" style="margin-top:16px">Eigenes Ziel</div>
+      <div class="goal-form">
+        <label class="ffield"><span>Übung</span><select id="gf-path" class="select"></select></label>
+        <label class="ffield"><span>Art</span><select id="gf-kind" class="select">
+          <option value="set">Am Stück schaffen</option><option value="level">Stufe erreichen</option><option value="total">Insgesamt sammeln</option></select></label>
+        <label class="ffield" id="gf-level-wrap"><span>Stufe</span><select id="gf-level" class="select"></select></label>
+        <label class="ffield" id="gf-target-wrap"><span id="gf-target-label">Anzahl</span><input id="gf-target" class="select" type="number" inputmode="numeric" min="1" max="100000" value="20"></label>
+        <label class="ffield"><span>Bis wann? <small class="muted">(optional)</small></span><input id="gf-deadline" class="select" type="date"></label>
+        <p class="muted small" id="gf-preview"></p>
+        <p class="error" id="gf-error"></p>
+        <button id="gf-add" class="btn primary block" type="button">Ziel anlegen</button>
+      </div>
     </div>
   </div>
 

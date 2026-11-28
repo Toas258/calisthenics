@@ -84,7 +84,7 @@ export const ACHIEVEMENTS = [
   { id: 'levels10', icon: '📈', name: 'Aufsteiger', desc: 'Zusammen 10 Stufen aufgestiegen', test: (s) => trainedLevels(s) >= 10 },
   { id: 'allpaths', icon: '🧭', name: 'Allrounder', desc: 'Jede Übungsreihe (ohne Ausstattung) mindestens einmal trainiert', test: (s) => ['push', 'row', 'legs', 'hinge', 'core', 'side', 'hand'].every((id) => s.sessions.some((x) => x.items.some((it) => it.pathId === id))) },
   { id: 'maxtest', icon: '🎯', name: 'Ausgetestet', desc: 'Ersten Max-Test gemacht', test: (s) => (s.maxTests || []).length >= 1 },
-  { id: 'challenge', icon: '🏅', name: 'Durchgezogen', desc: 'Eine 30-Tage-Challenge abgeschlossen', test: (s) => (s.challenge?.completed || []).length >= 1 },
+  { id: 'challenge', icon: '🏅', name: 'Durchgezogen', desc: 'Eine Challenge komplett abgeschlossen', test: (s) => (s.challenge?.completed || []).length >= 1 },
 ];
 
 export function unlockedAchievements(state, now = new Date()) {
@@ -126,13 +126,20 @@ export function weekStreak(sessions, goal, now) {
 }
 
 export const CHALLENGES = [
+  { id: 'start7', kind: 'workout', name: '7 Tage Starter', desc: 'Jeden Tag ein Training, egal wie kurz', unit: 'Training', days: 7, base: 1, step: 0 },
   { id: 'push30', pathId: 'push', name: '30 Tage Liegestütz', unit: 'Wiederholungen', days: 30, base: 10, step: 2 },
+  { id: 'push100', pathId: 'push', name: '100 Liegestütze', desc: 'In 3 Wochen bis 100 am Tag', unit: 'Wiederholungen', days: 21, base: 40, step: 3 },
   { id: 'squat30', pathId: 'legs', name: '30 Tage Kniebeuge', unit: 'Wiederholungen', days: 30, base: 20, step: 3 },
   { id: 'plank30', pathId: 'core', name: '30 Tage Rumpf', unit: 'Sekunden', days: 30, base: 30, step: 5, level: 0 },
+  { id: 'bridge14', pathId: 'hinge', name: '14 Tage Po', unit: 'Wiederholungen', days: 14, base: 20, step: 4, level: 0 },
+  { id: 'row30', pathId: 'row', name: '30 Tage Rudern', desc: 'Guter Rücken ohne Stange', unit: 'Wiederholungen', days: 30, base: 10, step: 2 },
+  { id: 'pull30', pathId: 'pull', needs: 'bar', name: '30 Tage Klimmzug', unit: 'Wiederholungen', days: 30, base: 5, step: 1 },
+  { id: 'hand21', pathId: 'hand', name: '21 Tage Handstand', desc: 'Handstand an der Wand', unit: 'Sekunden', days: 21, base: 20, step: 3, level: 2 },
 ];
 
-/** Tagesziel (Summe über alle Sätze) für Tag 1…30. */
+/** Tagesziel (Summe über alle Sätze) für Tag 1…n. Bei Trainings-Challenges: 1 Training. */
 export function challengeTarget(c, day) {
+  if (c.kind === 'workout') return 1;
   return c.base + c.step * (day - 1);
 }
 

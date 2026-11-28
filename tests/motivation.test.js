@@ -93,3 +93,13 @@ test('hold achievements need a hold level, levels10 needs trained levels', () =>
   assert.equal(has(st([{ pathId: 'hand', levelIdx: 2, sets: [30], hold: true }]), 'handstand'), true);
   assert.equal(has(st([push(0, [5])], { push: 7, legs: 6 }), 'levels10'), false);
 });
+
+test('more challenges: short starter week counts any workout, equipment is marked', () => {
+  assert.ok(CHALLENGES.length >= 8);
+  const starter = CHALLENGES.find((c) => c.kind === 'workout');
+  assert.ok(starter && starter.days <= 14);
+  assert.equal(challengeTarget(starter, 5), 1);
+  assert.equal(CHALLENGES.find((c) => c.pathId === 'pull').needs, 'bar');
+  const p100 = CHALLENGES.find((c) => c.id === 'push100');
+  assert.equal(challengeTarget(p100, p100.days), 100);
+});
