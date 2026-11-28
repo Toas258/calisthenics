@@ -12,7 +12,7 @@ Ein privater Wecker, der dich am Ende eines Schlafzyklus weckt statt mitten im T
 
 ## Auf dem iPhone installieren
 
-1. Öffne die App-Adresse (GitHub Pages, siehe unten) in **Safari**.
+1. Öffne **https://toas258.github.io/wecker/** in **Safari**.
 2. Tippe auf **Teilen** und dann auf **„Zum Home-Bildschirm“**.
 3. Starte „Wecker“ vom Home-Bildschirm. Ab jetzt funktioniert die App auch offline.
 
@@ -30,7 +30,7 @@ Die Namen der Aktionen können je nach iOS-Version leicht abweichen. Gib in der 
 
 ## Auf dem Mini-PC
 
-Öffne die Adresse in Chrome oder Edge und installiere die App über das Installieren-Symbol in der Adressleiste. Wähle unter **Planen** die Zeit aus und tippe auf **„Stattdessen Nacht-Modus mit dieser Zeit“**. Der Lautsprecher muss an sein. Auf dem iPhone ist dieser Knopf ausgeblendet, denn dort klingelt nur der iPhone-Wecker sicher.
+Öffne https://toas258.github.io/wecker/ in Chrome oder Edge und installiere die App über das Installieren-Symbol in der Adressleiste. Wähle unter **Planen** die Zeit aus und tippe auf **„Stattdessen Nacht-Modus mit dieser Zeit“**. Der Lautsprecher muss an sein. Auf dem iPhone ist dieser Knopf ausgeblendet, denn dort klingelt nur der iPhone-Wecker sicher.
 
 ## Sicherung
 
