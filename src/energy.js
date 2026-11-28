@@ -8,7 +8,8 @@ const at = (base, h) => new Date(base.getTime() + h * HOUR);
 
 function dayLength(wake, bedtime) {
   const L = (bedtime - wake) / HOUR;
-  return L <= 6 ? 16 : L;
+  // Unter 14 h Wachzeit (z. B. sehr spätes Aufwachen) wäre die Reihenfolge der Phasen falsch → normaler Tag.
+  return L < 14 ? 16 : L;
 }
 
 export function energyPhases({ wake, bedtime }) {

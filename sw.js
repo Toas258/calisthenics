@@ -1,9 +1,9 @@
 // Service Worker: macht die App offline nutzbar (Cache zuerst, Update im Hintergrund).
-const CACHE = 'wecker-v2';
+const CACHE = 'wecker-v3';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/sleep.js', 'src/learn.js', 'src/stats.js', 'src/store.js',
-  'src/shortcut.js', 'src/night.js', 'src/audio.js', 'src/tips.js', 'src/platform.js',
+  'src/shortcut.js', 'src/night.js', 'src/audio.js', 'src/tips.js', 'src/platform.js', 'src/energy.js', 'src/notes.js', 'src/dial.js', 'src/sounds.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

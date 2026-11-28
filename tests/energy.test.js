@@ -58,3 +58,9 @@ test('todaysWake uses recent plan else target', () => {
   assert.equal(hm(todaysWake(s, d(28, 12))), '06:15');
   assert.equal(hm(todaysWake(s, d(29, 12))), '07:00');
 });
+
+test('energyPhases keep order for short wake days (late wake)', () => {
+  const p = energyPhases({ wake: d(28, 15, 54), bedtime: d(28, 23, 2) });
+  const order = [p.inertia, p.morningPeak, p.dip, p.eveningPeak, p.bedWindow];
+  for (let i = 1; i < order.length; i++) assert.ok(order[i].start >= order[i - 1].end, `phase ${i} out of order`);
+});
