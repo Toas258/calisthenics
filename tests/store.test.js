@@ -168,3 +168,17 @@ test('addNight keeps the last 30', () => {
   assert.equal(st.nights.length, 30);
   assert.equal(st.nights[0].id, '5');
 });
+
+test('getting up before the alarm ends the sleep there', () => {
+  let st = addPlan(defaultState(), { bedtime: d(28, 23, 0), onset: d(28, 23, 15), wake: d(29, 6, 30), latest: d(29, 6, 30) }, d(28, 23, 0));
+  st = recordCheckin(st, st.plans[0].id, { rating: 3, latencyMin: 15, outOfBed: d(29, 5, 30) }, d(29, 7, 0));
+  assert.equal(st.entries[0].wake, d(29, 5, 30).toISOString());
+});
+
+test('import drops broken items inside nights', () => {
+  const store = createStore(fakeStorage());
+  const night = { id: 'x', start: 'a', end: 'b', minutes: [null, { t: 1, db: 30 }, { t: 'x', db: 2 }], events: [null, { t: 5, type: 'laut', durS: 3 }, { t: 6 }] };
+  const s = store.importJson(JSON.stringify({ ...defaultState(), nights: [night] }));
+  assert.deepEqual(s.nights[0].minutes, [{ t: 1, db: 30 }]);
+  assert.deepEqual(s.nights[0].events, [{ t: 5, type: 'laut', durS: 3 }]);
+});

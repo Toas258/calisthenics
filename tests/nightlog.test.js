@@ -51,3 +51,18 @@ test('smartWakeDue', () => {
   assert.equal(smartWakeDue({ events: [ev(11, 'schnarchen')], wake, windowMin: 20, now: at(10) }), false);
   assert.equal(smartWakeDue({ events: [ev(21)], wake, windowMin: 20, now: at(21) }), false); // vor Fensterbeginn
 });
+
+test('noise hovering at the threshold does not flood events', () => {
+  // 8 h: jede 3. Sekunde knapp über der Schwelle (z. B. Regen draußen)
+  const dbs = Array.from({ length: 8 * 3600 }, (_, i) => (i % 3 === 0 ? 41 : 30));
+  const ev = detectEvents(series(dbs));
+  assert.ok(ev.length <= 300, `${ev.length} events`);
+});
+
+test('restlessness bursts close together merge into one event', () => {
+  const dbs = flat(300, 30);
+  dbs[100] = 50; dbs[110] = 50; dbs[125] = 50; // innerhalb von 60 s, unregelmäßig
+  const ev = detectEvents(series(dbs));
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].type, 'unruhe');
+});

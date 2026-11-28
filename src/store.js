@@ -41,6 +41,15 @@ function cleanLocation(l) {
   return ok ? { lat, lon } : null;
 }
 
+const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+function cleanNight(n) {
+  return {
+    ...n,
+    minutes: n.minutes.filter((m) => m && isNum(m.t) && isNum(m.db)),
+    events: n.events.filter((e) => e && isNum(e.t) && typeof e.type === 'string').map((e) => ({ ...e, durS: isNum(e.durS) ? e.durS : 1 })),
+  };
+}
+
 function normalize(raw) {
   const base = defaultState();
   return {
@@ -53,7 +62,7 @@ function normalize(raw) {
     weekPlan: cleanWeekPlan(raw.weekPlan),
     location: cleanLocation(raw.location),
     weather: raw.weather && typeof raw.weather === 'object' && typeof raw.weather.tempC === 'number' ? raw.weather : null,
-    nights: Array.isArray(raw.nights) ? raw.nights.filter((n) => n && typeof n === 'object' && Array.isArray(n.minutes) && Array.isArray(n.events)).slice(-30) : [],
+    nights: Array.isArray(raw.nights) ? raw.nights.filter((n) => n && typeof n === 'object' && Array.isArray(n.minutes) && Array.isArray(n.events)).slice(-30).map(cleanNight) : [],
     debtResetAt: typeof raw.debtResetAt === 'string' && !Number.isNaN(Date.parse(raw.debtResetAt)) ? raw.debtResetAt : null,
   };
 }
@@ -130,15 +139,18 @@ export function recordCheckin(state, planId, { rating, latencyMin, tags = [], in
   const plan = state.plans.find((p) => p.id === planId);
   if (!plan) return state;
   const bed = inBed ? new Date(inBed) : new Date(plan.bedtime);
+  const up = outOfBed ? new Date(outOfBed) : new Date(plan.wake);
+  // Früher aufgestanden als der Wecker: Der Schlaf endet beim Aufstehen.
+  const wake = up < new Date(plan.wake) ? up : new Date(plan.wake);
   const entry = {
     planId,
     onset: addMinutes(bed, latencyMin).toISOString(),
-    wake: plan.wake,
+    wake: wake.toISOString(),
     rating,
     latencyMin,
     tags: [...tags],
     inBed: bed.toISOString(),
-    outOfBed: (outOfBed ? new Date(outOfBed) : new Date(plan.wake)).toISOString(),
+    outOfBed: up.toISOString(),
     wakeCount,
     wakeMin,
   };

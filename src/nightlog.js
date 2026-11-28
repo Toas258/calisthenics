@@ -4,6 +4,8 @@ const LOUD_DB = 10;      // so viel über dem Grundpegel gilt als Geräusch
 const SHORT_S = 3;       // Bursts bis 3 s sind kurz
 const SNORE_MIN = 4;     // so viele regelmäßige kurze Bursts ergeben Schnarchen
 const SNORE_GAP = [2, 7]; // Abstand von Burst-Beginn zu Burst-Beginn in s
+const MERGE_MS = 60_000;
+const MAX_EVENTS = 300;
 
 function percentile(xs, p) {
   const s = [...xs].sort((a, b) => a - b);
@@ -52,7 +54,15 @@ export function detectEvents(samples) {
     chain.push(b);
   }
   flush();
-  return events.sort((a, b) => a.t - b.t);
+  events.sort((a, b) => a.t - b.t);
+  // Unruhe innerhalb einer Minute ist ein Ereignis; höchstens MAX_EVENTS pro Auswertung.
+  const merged = [];
+  for (const e of events) {
+    const last = merged[merged.length - 1];
+    if (e.type === 'unruhe' && last?.type === 'unruhe' && e.t - last.t <= MERGE_MS) last.durS += e.durS;
+    else merged.push({ ...e });
+  }
+  return merged.slice(0, MAX_EVENTS);
 }
 
 /** Mittlere Lautstärke pro Minute für die Nacht-Kurve. */

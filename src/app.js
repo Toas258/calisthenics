@@ -374,7 +374,8 @@ $('#ci-save').addEventListener('click', () => {
   const inBed = $('#ci-inbed').value ? parseHHMM($('#ci-inbed').value, new Date(planBed.getTime() - 12 * 3600_000)) : planBed;
   const outOfBed = $('#ci-up').value ? parseHHMM($('#ci-up').value, inBed) : planWake;
   const wakeMin = ciWakes ? ciWakeMin : 0;
-  if (addMinutes(inBed, ciLatency + wakeMin) >= planWake) {
+  const sleepEnd = outOfBed < planWake ? outOfBed : planWake;
+  if (addMinutes(inBed, ciLatency + wakeMin) >= sleepEnd) {
     $('#ci-error').textContent = 'Die Zeiten passen nicht zusammen – bitte „Ins Bett gegangen“ prüfen.';
     return;
   }
@@ -914,6 +915,10 @@ function saveClip(rec) {
   setTimeout(() => { if (mr.state !== 'inactive') mr.stop(); }, 10_000);
 }
 
+function safeStopRecording() {
+  try { stopRecording(); } catch { night.rec = null; $('#night-rec').hidden = true; }
+}
+
 function stopRecording() {
   const rec = night.rec;
   if (!rec) return;
@@ -1038,6 +1043,9 @@ function tickNight() {
     $('#night-snooze').textContent = `Schlummern (${state.settings.snoozeMin} min)`;
     if (!night.ringing) {
       night.ringing = true;
+      // Mikrofon aus, bevor der Weckklang startet (iOS macht Ton bei aktiver Aufnahme leiser).
+      safeStopRecording();
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* egal */ }
       night.sound?.start(night.snoozes > 0 ? 20 : 180);
     }
   } else {
@@ -1051,10 +1059,12 @@ function tickNight() {
 function stopNight() {
   night.active = false;
   persistNight();
-  stopRecording();
+  // Zuerst Ton und Takt stoppen – das darf nie an der Aufnahme scheitern.
   clearInterval(night.timer);
-  night.sound?.stop();
+  try { night.sound?.stop(); } catch { /* egal */ }
   night.ringing = false;
+  $('#night').hidden = true;
+  safeStopRecording();
   night.lock?.release?.().catch(() => {});
   night.lock = null;
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
