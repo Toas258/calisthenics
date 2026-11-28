@@ -47,3 +47,8 @@ test('series sorted with local dates', () => {
     { date: '2026-11-27', sleepMin: 480, rating: 5 },
   ]);
 });
+
+test('debt counts only after reset', () => {
+  const es = [entry(25, 7, 0, 420), entry(26, 7, 0, 420), entry(27, 7, 0, 420)];
+  assert.equal(summary(es, NOW, 480, new Date(2026, 10, 26, 12).toISOString()).debt7Min, 60);
+});

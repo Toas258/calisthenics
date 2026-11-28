@@ -12,7 +12,7 @@ export function sleepDurationMin(entry) {
   return Math.round((new Date(entry.wake) - new Date(entry.onset)) / 60000);
 }
 
-export function summary(entries, now, goalMin = 480) {
+export function summary(entries, now, goalMin = 480, debtSince = null) {
   const rows = entries
     .map((e) => ({ wake: new Date(e.wake), dur: sleepDurationMin(e), rating: e.rating }))
     .filter((r) => r.wake.getTime() <= now.getTime())
@@ -22,7 +22,8 @@ export function summary(entries, now, goalMin = 480) {
   const r30 = last(30);
 
   const avg = (rs) => (rs.length ? Math.round(mean(rs.map((r) => r.dur))) : null);
-  const debt7Min = Math.max(0, r7.reduce((s, r) => s + (goalMin - r.dur), 0));
+  const since = debtSince ? new Date(debtSince).getTime() : -Infinity;
+  const debt7Min = Math.max(0, r7.filter((r) => r.wake.getTime() > since).reduce((s, r) => s + (goalMin - r.dur), 0));
 
   let wakeSdMin = null;
   if (r30.length >= 3) {

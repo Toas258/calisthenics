@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 export function defaultState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, plans: [], entries: [], lastWakeByWeekday: {}, lastTipDate: null };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, plans: [], entries: [], lastWakeByWeekday: {}, lastTipDate: null, weekPlan: {}, debtResetAt: null };
 }
 
 function normalize(raw) {
@@ -30,6 +30,8 @@ function normalize(raw) {
     entries: Array.isArray(raw.entries) ? raw.entries : [],
     lastWakeByWeekday: raw.lastWakeByWeekday && typeof raw.lastWakeByWeekday === 'object' ? raw.lastWakeByWeekday : {},
     lastTipDate: typeof raw.lastTipDate === 'string' ? raw.lastTipDate : null,
+    weekPlan: raw.weekPlan && typeof raw.weekPlan === 'object' ? raw.weekPlan : {},
+    debtResetAt: typeof raw.debtResetAt === 'string' ? raw.debtResetAt : null,
   };
 }
 
@@ -96,7 +98,7 @@ export function pendingCheckin(state, now) {
   return open.reduce((a, b) => (new Date(b.wake) > new Date(a.wake) ? b : a));
 }
 
-export function recordCheckin(state, planId, { rating, latencyMin }, now) {
+export function recordCheckin(state, planId, { rating, latencyMin, tags = [] }, now) {
   const plan = state.plans.find((p) => p.id === planId);
   if (!plan) return state;
   const entry = {
@@ -105,6 +107,7 @@ export function recordCheckin(state, planId, { rating, latencyMin }, now) {
     wake: plan.wake,
     rating,
     latencyMin,
+    tags: [...tags],
   };
   const entries = [...state.entries, entry];
   const settings = {

@@ -90,7 +90,7 @@ test('recordCheckin learns latency and stores entry', () => {
   st = recordCheckin(st, id, { rating: 4, latencyMin: 35 }, d(29, 7, 0));
   assert.equal(st.settings.latencyMin, 21);
   assert.equal(st.plans[0].rated, true);
-  assert.deepEqual(st.entries, [{ planId: id, onset: d(28, 23, 35).toISOString(), wake: d(29, 6, 0).toISOString(), rating: 4, latencyMin: 35 }]);
+  assert.deepEqual(st.entries, [{ planId: id, onset: d(28, 23, 35).toISOString(), wake: d(29, 6, 0).toISOString(), rating: 4, latencyMin: 35, tags: [] }]);
 });
 
 test('addPlan replaces unrated future plans', () => {
@@ -98,4 +98,21 @@ test('addPlan replaces unrated future plans', () => {
   st = addPlan(st, { bedtime: d(28, 23, 0), onset: d(28, 23, 15), wake: d(29, 6, 45), latest: d(29, 7, 0) }, d(28, 23, 0));
   assert.equal(st.plans.length, 1);
   assert.equal(st.plans[0].wake, d(29, 6, 45).toISOString());
+});
+
+test('v1 data gets new fields', () => {
+  const s = fakeStorage();
+  s.setItem('wecker.v1', JSON.stringify({ version: 1, settings: { goalMin: 450 }, plans: [], entries: [{ planId: 'a', onset: 'x', wake: 'y', rating: 3, latencyMin: 15 }] }));
+  const st = createStore(s).load();
+  assert.deepEqual(st.weekPlan, {});
+  assert.equal(st.debtResetAt, null);
+  assert.equal(st.entries.length, 1);
+});
+
+test('recordCheckin stores tags', () => {
+  let st = addPlan(defaultState(), { bedtime: d(28, 23, 0), onset: d(28, 23, 15), wake: d(29, 6, 0), latest: d(29, 6, 0) }, d(28, 23, 0));
+  st = recordCheckin(st, st.plans[0].id, { rating: 3, latencyMin: 15, tags: ['sport'] }, d(29, 7, 0));
+  assert.deepEqual(st.entries[0].tags, ['sport']);
+  st = recordCheckin(addPlan(defaultState(), { bedtime: d(28, 23, 0), onset: d(28, 23, 15), wake: d(29, 6, 0), latest: d(29, 6, 0) }, d(28, 23, 0)), null, { rating: 3, latencyMin: 15 }, d(29, 7, 0));
+  assert.equal(st.entries.length, 0);
 });
