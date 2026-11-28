@@ -1,10 +1,11 @@
-// Erzeugt die PNG-Icons (aufgehende Sonne über dem Horizont) ohne Abhängigkeiten.
+// Erzeugt die PNG-Icons (Blitz) ohne Abhängigkeiten.
 import { deflateSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 
-const BG = [11, 13, 18];
-const SUN = [242, 166, 90];
-const GLOW = [90, 50, 30];
+const BG = [11, 13, 16];
+const BOLT = [198, 243, 109];
+// Blitz aus dem App-Symbol (24er-Raster), auf 70 % verkleinert und mittig.
+const PTS = [[13, 2], [4, 14], [11, 14], [10, 22], [19, 10], [12, 10]].map(([x, y]) => [0.15 + (x / 24) * 0.7, 0.15 + (y / 24) * 0.7]);
 
 function crc32(buf) {
   let c, crc = 0xffffffff;
@@ -22,18 +23,17 @@ function chunk(type, data) {
   return Buffer.concat([len, td, crc]);
 }
 
-function colorAt(x, y) {
-  // Koordinaten 0..1
-  const cx = 0.5, cy = 0.62, r = 0.22;
-  const d = Math.hypot(x - cx, y - cy);
-  if (y > 0.64 && y < 0.665 && x > 0.18 && x < 0.82) return SUN; // Horizont
-  if (y >= 0.64) return BG;
-  if (d <= r) return SUN;
-  if (d <= r + 0.12) {
-    const f = 1 - (d - r) / 0.12;
-    return BG.map((v, i) => v + (GLOW[i] - v) * f * f);
+function inside(x, y) {
+  let ins = false;
+  for (let i = 0, j = PTS.length - 1; i < PTS.length; j = i++) {
+    const [xi, yi] = PTS[i], [xj, yj] = PTS[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) ins = !ins;
   }
-  return BG;
+  return ins;
+}
+
+function colorAt(x, y) {
+  return inside(x, y) ? BOLT : BG;
 }
 
 function png(size) {

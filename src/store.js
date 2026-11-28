@@ -1,69 +1,59 @@
-// Zustand, Speicherung (localStorage) und Morgen-Rückmeldung. Kein DOM.
-import { formatHHMM, addMinutes } from './sleep.js';
-import { updateLatency, estimateCycle } from './learn.js';
+// Zustand und Speicherung (localStorage). Kein DOM.
+import { getPath, clampLevel } from './exercises.js';
+import { evaluate } from './progress.js';
 
-const KEY = 'wecker.v1';
-const HOUR = 3_600_000;
-export const CHECKIN_HOURS = 18;
-const IMPORT_ERROR = 'Datei ist keine gültige Wecker-Sicherung';
+const KEY = 'calisthenics.v1';
+const IMPORT_ERROR = 'Datei ist keine gültige Calisthenics-Sicherung';
+const MAX_SESSIONS = 1000;
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  goalMin: 480,
-  windowMin: 20,
-  snoozeMin: 9,
-  maxSnooze: 2,
-  shortcutName: 'Wecker stellen',
-  latencyMin: 15,
-  cycleMin: 90,
-  useShortcut: false,
-  wakeSound: 'schale',
-  recordNight: false,
-  saveClips: false,
+  bar: false,
+  dips: false,
+  weeklyGoal: 3,
+  sound: true,
+  vibrate: true,
 });
 
 export function defaultState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, plans: [], entries: [], lastWakeByWeekday: {}, lastTipDate: null, weekPlan: {}, debtResetAt: null, location: null, weather: null, nights: [] };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, levels: {}, sessions: [] };
 }
 
-function cleanWeekPlan(wp) {
+const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+
+function cleanSettings(raw) {
+  const out = { ...DEFAULT_SETTINGS };
+  if (!raw || typeof raw !== 'object') return out;
+  for (const k of ['bar', 'dips', 'sound', 'vibrate']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+  if (Number.isInteger(raw.weeklyGoal) && raw.weeklyGoal >= 1 && raw.weeklyGoal <= 7) out.weeklyGoal = raw.weeklyGoal;
+  return out;
+}
+
+function cleanLevels(raw) {
   const out = {};
-  if (!wp || typeof wp !== 'object') return out;
-  for (const [k, v] of Object.entries(wp)) {
-    if (/^[0-6]$/.test(k) && typeof v === 'string' && /^\d\d:\d\d$/.test(v)) out[k] = v;
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const p = getPath(k);
+    if (p && Number.isInteger(v) && v >= 0 && v < p.levels.length) out[k] = v;
   }
   return out;
 }
 
-function cleanLocation(l) {
-  if (!l || typeof l !== 'object') return null;
-  const { lat, lon } = l;
-  const ok = typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
-  return ok ? { lat, lon } : null;
-}
-
-const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
-function cleanNight(n) {
-  return {
-    ...n,
-    minutes: n.minutes.filter((m) => m && isNum(m.t) && isNum(m.db)),
-    events: n.events.filter((e) => e && isNum(e.t) && typeof e.type === 'string').map((e) => ({ ...e, durS: isNum(e.durS) ? e.durS : 1 })),
-  };
+function cleanSession(s) {
+  if (!s || typeof s !== 'object' || typeof s.id !== 'string' || Number.isNaN(Date.parse(s.date)) || !Array.isArray(s.items)) return null;
+  const items = s.items
+    .filter((it) => it && getPath(it.pathId) && Number.isInteger(it.levelIdx) && Array.isArray(it.sets))
+    .map((it) => ({ pathId: it.pathId, levelIdx: clampLevel(getPath(it.pathId), it.levelIdx), sets: it.sets.filter((x) => isNum(x) && x >= 0), hold: !!it.hold }))
+    .filter((it) => it.sets.length);
+  if (!items.length) return null;
+  return { id: s.id, date: new Date(s.date).toISOString(), minutes: isNum(s.minutes) ? s.minutes : 0, items };
 }
 
 function normalize(raw) {
-  const base = defaultState();
   return {
     version: 1,
-    settings: { ...base.settings, ...(raw.settings || {}) },
-    plans: Array.isArray(raw.plans) ? raw.plans : [],
-    entries: Array.isArray(raw.entries) ? raw.entries : [],
-    lastWakeByWeekday: raw.lastWakeByWeekday && typeof raw.lastWakeByWeekday === 'object' ? raw.lastWakeByWeekday : {},
-    lastTipDate: typeof raw.lastTipDate === 'string' ? raw.lastTipDate : null,
-    weekPlan: cleanWeekPlan(raw.weekPlan),
-    location: cleanLocation(raw.location),
-    weather: raw.weather && typeof raw.weather === 'object' && typeof raw.weather.tempC === 'number' ? raw.weather : null,
-    nights: Array.isArray(raw.nights) ? raw.nights.filter((n) => n && typeof n === 'object' && Array.isArray(n.minutes) && Array.isArray(n.events)).slice(-30).map(cleanNight) : [],
-    debtResetAt: typeof raw.debtResetAt === 'string' && !Number.isNaN(Date.parse(raw.debtResetAt)) ? raw.debtResetAt : null,
+    settings: cleanSettings(raw.settings),
+    levels: cleanLevels(raw.levels),
+    sessions: Array.isArray(raw.sessions) ? raw.sessions.map(cleanSession).filter(Boolean).slice(-MAX_SESSIONS) : [],
   };
 }
 
@@ -85,14 +75,8 @@ export function createStore(storage) {
     },
     importJson(text) {
       let raw;
-      try {
-        raw = JSON.parse(text);
-      } catch {
-        throw new Error(IMPORT_ERROR);
-      }
-      const ok = raw && raw.version === 1 && raw.settings && typeof raw.settings === 'object'
-        && Array.isArray(raw.plans) && Array.isArray(raw.entries);
-      if (!ok) throw new Error(IMPORT_ERROR);
+      try { raw = JSON.parse(text); } catch { throw new Error(IMPORT_ERROR); }
+      if (!raw || raw.version !== 1 || !Array.isArray(raw.sessions) || !raw.levels || typeof raw.levels !== 'object') throw new Error(IMPORT_ERROR);
       const state = normalize(raw);
       this.save(state);
       return state;
@@ -102,72 +86,42 @@ export function createStore(storage) {
 
 const newId = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
-export function addPlan(state, { bedtime, onset, wake, latest }, now) {
-  const plan = {
-    id: newId(),
-    bedtime: bedtime.toISOString(),
-    onset: onset.toISOString(),
-    wake: wake.toISOString(),
-    latest: latest.toISOString(),
-    createdAt: now.toISOString(),
-    rated: false,
-  };
-  return {
-    ...state,
-    // Ein neuer Plan ersetzt noch nicht abgelaufene, unbewertete Pläne.
-    plans: [...state.plans.filter((p) => p.rated || new Date(p.wake) <= now), plan].slice(-200),
-    lastWakeByWeekday: { ...state.lastWakeByWeekday, [latest.getDay()]: formatHHMM(latest) },
-  };
+/**
+ * Speichert ein Training und passt die Stufen an.
+ * Aufstieg passiert automatisch; ein Abstieg wird nur als Vorschlag gemeldet.
+ * @returns {{state, changes: {pathId, from, to, dir:'up'|'down'}[]}}
+ */
+export function addSession(state, { minutes, items }, now) {
+  const clean = items
+    .filter((it) => getPath(it.pathId) && it.sets.length)
+    .map((it) => {
+      const p = getPath(it.pathId);
+      const levelIdx = clampLevel(p, it.levelIdx);
+      return { pathId: it.pathId, levelIdx, sets: [...it.sets], hold: p.levels[levelIdx].type === 'hold' };
+    });
+  if (!clean.length) return { state, changes: [] };
+  const levels = { ...state.levels };
+  const changes = [];
+  for (const it of clean) {
+    const p = getPath(it.pathId);
+    const verdict = evaluate(p.levels[it.levelIdx], it.sets);
+    if (verdict === 'up' && it.levelIdx < p.levels.length - 1) {
+      levels[it.pathId] = it.levelIdx + 1;
+      changes.push({ pathId: it.pathId, from: it.levelIdx, to: it.levelIdx + 1, dir: 'up' });
+    } else if (verdict === 'down' && it.levelIdx > 0) {
+      changes.push({ pathId: it.pathId, from: it.levelIdx, to: it.levelIdx - 1, dir: 'down' });
+    }
+  }
+  const session = { id: newId(), date: now.toISOString(), minutes, items: clean };
+  return { state: { ...state, levels, sessions: [...state.sessions, session].slice(-MAX_SESSIONS) }, changes };
 }
 
-// Zur Rückmeldung springen nur einmal pro offenem Plan, nicht bei jeder Prüfung.
-export function shouldJumpToCheckin(pending, lastJumpedId) {
-  return !!pending && pending.id !== lastJumpedId;
+export function setLevel(state, pathId, idx) {
+  const p = getPath(pathId);
+  if (!p) return state;
+  return { ...state, levels: { ...state.levels, [pathId]: clampLevel(p, idx) } };
 }
 
-export function pendingCheckin(state, now) {
-  const t = now.getTime();
-  const open = state.plans.filter((p) => {
-    const w = new Date(p.wake).getTime();
-    return !p.rated && w <= t && t < w + CHECKIN_HOURS * HOUR;
-  });
-  if (!open.length) return null;
-  return open.reduce((a, b) => (new Date(b.wake) > new Date(a.wake) ? b : a));
-}
-
-export function recordCheckin(state, planId, { rating, latencyMin, tags = [], inBed = null, outOfBed = null, wakeCount = 0, wakeMin = 0 }, now) {
-  const plan = state.plans.find((p) => p.id === planId);
-  if (!plan) return state;
-  const bed = inBed ? new Date(inBed) : new Date(plan.bedtime);
-  const up = outOfBed ? new Date(outOfBed) : new Date(plan.wake);
-  // Früher aufgestanden als der Wecker: Der Schlaf endet beim Aufstehen.
-  const wake = up < new Date(plan.wake) ? up : new Date(plan.wake);
-  const entry = {
-    planId,
-    onset: addMinutes(bed, latencyMin).toISOString(),
-    wake: wake.toISOString(),
-    rating,
-    latencyMin,
-    tags: [...tags],
-    inBed: bed.toISOString(),
-    outOfBed: up.toISOString(),
-    wakeCount,
-    wakeMin,
-  };
-  const entries = [...state.entries, entry];
-  const settings = {
-    ...state.settings,
-    latencyMin: updateLatency(state.settings.latencyMin, latencyMin),
-    cycleMin: estimateCycle(entries, state.settings.cycleMin),
-  };
-  return {
-    ...state,
-    settings,
-    entries,
-    plans: state.plans.map((p) => (p.id === planId ? { ...p, rated: true, ratedAt: now.toISOString() } : p)),
-  };
-}
-
-export function addNight(state, night) {
-  return { ...state, nights: [...state.nights, night].slice(-30) };
+export function deleteSession(state, id) {
+  return { ...state, sessions: state.sessions.filter((s) => s.id !== id) };
 }
