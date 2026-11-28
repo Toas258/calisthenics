@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summary } from '../src/stats.js';
+import { summary, sleepDurationMin, efficiency, regularity, weeklyReport } from '../src/stats.js';
 
 // now = Samstag 28.11.2026 12:00
 const NOW = new Date(2026, 10, 28, 12, 0);
@@ -51,4 +51,37 @@ test('series sorted with local dates', () => {
 test('debt counts only after reset', () => {
   const es = [entry(25, 7, 0, 420), entry(26, 7, 0, 420), entry(27, 7, 0, 420)];
   assert.equal(summary(es, NOW, 480, new Date(2026, 10, 26, 12).toISOString()).debt7Min, 60);
+});
+
+const iso = (day, h, m) => new Date(2026, 10, day, h, m).toISOString();
+
+test('duration subtracts time awake at night', () => {
+  assert.equal(sleepDurationMin({ onset: iso(27, 23, 0), wake: iso(28, 7, 0), wakeMin: 30 }), 450);
+  assert.equal(sleepDurationMin({ onset: iso(27, 23, 0), wake: iso(28, 7, 0) }), 480);
+});
+
+test('efficiency', () => {
+  assert.equal(efficiency({ inBed: iso(27, 22, 30), onset: iso(27, 23, 0), wake: iso(28, 6, 30), outOfBed: iso(28, 7, 0), wakeMin: 0 }), 88);
+  assert.equal(efficiency({ onset: iso(27, 23, 0), wake: iso(28, 7, 0) }), null);
+});
+
+test('regularity', () => {
+  const night = (day, bh, wh) => ({ onset: iso(day - 1, bh, 0), wake: iso(day, wh, 0) });
+  assert.equal(regularity([night(25, 23, 7), night(26, 23, 7)]), null);
+  assert.equal(regularity([night(25, 23, 7), night(26, 23, 7), night(27, 23, 7)]), 100);
+  // jede Nacht 60 min verschoben -> 50
+  assert.equal(regularity([night(25, 22, 6), night(26, 23, 7), night(27, 22, 6)]), 50);
+  // über Mitternacht: 23:30 und 00:30 sind 60 min auseinander, nicht 23 h
+  const a = { onset: iso(24, 23, 30), wake: iso(25, 7, 0) };
+  const b = { onset: iso(26, 0, 30), wake: iso(26, 8, 0) };
+  const c = { onset: iso(26, 23, 30), wake: iso(27, 7, 0) };
+  assert.equal(regularity([a, b, c]), 50);
+});
+
+test('weeklyReport compares with previous week', () => {
+  const e = (day, dur, rating, wakeCount = 0) => ({ ...entry(day, 7, 0, dur, rating), wakeCount });
+  const r = weeklyReport([e(26, 480, 4, 1), e(27, 420, 2, 3), e(18, 400, 3)], NOW);
+  assert.deepEqual(r.cur, { n: 2, sleepMin: 450, eff: null, rating: 3, wakeCount: 2 });
+  assert.equal(r.prev.n, 1);
+  assert.equal(weeklyReport([], NOW).cur, null);
 });

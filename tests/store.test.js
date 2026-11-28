@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createStore, defaultState, addPlan, pendingCheckin, recordCheckin, DEFAULT_SETTINGS, shouldJumpToCheckin } from '../src/store.js';
+import { createStore, defaultState, addPlan, addNight, pendingCheckin, recordCheckin, DEFAULT_SETTINGS, shouldJumpToCheckin } from '../src/store.js';
 
 const fakeStorage = () => {
   const m = new Map();
@@ -11,6 +11,7 @@ const d = (day, h, m) => new Date(2026, 10, day, h, m);
 test('defaults', () => {
   assert.deepEqual(DEFAULT_SETTINGS, {
     goalMin: 480, windowMin: 20, snoozeMin: 9, maxSnooze: 2, shortcutName: 'Wecker stellen', latencyMin: 15, cycleMin: 90,
+    useShortcut: false, wakeSound: 'schale', recordNight: false, saveClips: false,
   });
 });
 
@@ -90,7 +91,8 @@ test('recordCheckin learns latency and stores entry', () => {
   st = recordCheckin(st, id, { rating: 4, latencyMin: 35 }, d(29, 7, 0));
   assert.equal(st.settings.latencyMin, 21);
   assert.equal(st.plans[0].rated, true);
-  assert.deepEqual(st.entries, [{ planId: id, onset: d(28, 23, 35).toISOString(), wake: d(29, 6, 0).toISOString(), rating: 4, latencyMin: 35, tags: [] }]);
+  assert.deepEqual(st.entries, [{ planId: id, onset: d(28, 23, 35).toISOString(), wake: d(29, 6, 0).toISOString(), rating: 4, latencyMin: 35, tags: [],
+    inBed: d(28, 23, 0).toISOString(), outOfBed: d(29, 6, 0).toISOString(), wakeCount: 0, wakeMin: 0 }]);
 });
 
 test('addPlan replaces unrated future plans', () => {
@@ -132,4 +134,37 @@ test('shouldJumpToCheckin jumps only once per pending plan', () => {
   assert.equal(shouldJumpToCheckin(p, 'a'), false);
   assert.equal(shouldJumpToCheckin({ id: 'b' }, 'a'), true);
   assert.equal(shouldJumpToCheckin(null, null), false);
+});
+
+test('recordCheckin stores diary fields', () => {
+  let st = addPlan(defaultState(), { bedtime: d(28, 23, 0), onset: d(28, 23, 15), wake: d(29, 6, 0), latest: d(29, 6, 0) }, d(28, 23, 0));
+  st = recordCheckin(st, st.plans[0].id, { rating: 3, latencyMin: 20, inBed: d(28, 23, 30), outOfBed: d(29, 6, 30), wakeCount: 2, wakeMin: 15 }, d(29, 7, 0));
+  const e = st.entries[0];
+  assert.equal(e.inBed, d(28, 23, 30).toISOString());
+  assert.equal(e.onset, d(28, 23, 50).toISOString());
+  assert.equal(e.outOfBed, d(29, 6, 30).toISOString());
+  assert.equal(e.wakeCount, 2);
+  assert.equal(e.wakeMin, 15);
+});
+
+test('new state fields default and survive bad imports', () => {
+  const st0 = defaultState();
+  assert.equal(st0.location, null);
+  assert.equal(st0.weather, null);
+  assert.deepEqual(st0.nights, []);
+  const store = createStore(fakeStorage());
+  const bad = { ...defaultState(), location: { lat: 'x', lon: 500 }, nights: 'kaputt', weather: 5 };
+  const s = store.importJson(JSON.stringify(bad));
+  assert.equal(s.location, null);
+  assert.deepEqual(s.nights, []);
+  assert.equal(s.weather, null);
+  const ok = store.importJson(JSON.stringify({ ...defaultState(), location: { lat: 52.52, lon: 13.4 } }));
+  assert.deepEqual(ok.location, { lat: 52.52, lon: 13.4 });
+});
+
+test('addNight keeps the last 30', () => {
+  let st = defaultState();
+  for (let i = 0; i < 35; i++) st = addNight(st, { id: String(i), start: 'a', end: 'b', minutes: [], events: [] });
+  assert.equal(st.nights.length, 30);
+  assert.equal(st.nights[0].id, '5');
 });

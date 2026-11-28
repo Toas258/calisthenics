@@ -15,10 +15,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
   shortcutName: 'Wecker stellen',
   latencyMin: 15,
   cycleMin: 90,
+  useShortcut: false,
+  wakeSound: 'schale',
+  recordNight: false,
+  saveClips: false,
 });
 
 export function defaultState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, plans: [], entries: [], lastWakeByWeekday: {}, lastTipDate: null, weekPlan: {}, debtResetAt: null };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, plans: [], entries: [], lastWakeByWeekday: {}, lastTipDate: null, weekPlan: {}, debtResetAt: null, location: null, weather: null, nights: [] };
 }
 
 function cleanWeekPlan(wp) {
@@ -28,6 +32,13 @@ function cleanWeekPlan(wp) {
     if (/^[0-6]$/.test(k) && typeof v === 'string' && /^\d\d:\d\d$/.test(v)) out[k] = v;
   }
   return out;
+}
+
+function cleanLocation(l) {
+  if (!l || typeof l !== 'object') return null;
+  const { lat, lon } = l;
+  const ok = typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  return ok ? { lat, lon } : null;
 }
 
 function normalize(raw) {
@@ -40,6 +51,9 @@ function normalize(raw) {
     lastWakeByWeekday: raw.lastWakeByWeekday && typeof raw.lastWakeByWeekday === 'object' ? raw.lastWakeByWeekday : {},
     lastTipDate: typeof raw.lastTipDate === 'string' ? raw.lastTipDate : null,
     weekPlan: cleanWeekPlan(raw.weekPlan),
+    location: cleanLocation(raw.location),
+    weather: raw.weather && typeof raw.weather === 'object' && typeof raw.weather.tempC === 'number' ? raw.weather : null,
+    nights: Array.isArray(raw.nights) ? raw.nights.filter((n) => n && typeof n === 'object' && Array.isArray(n.minutes) && Array.isArray(n.events)).slice(-30) : [],
     debtResetAt: typeof raw.debtResetAt === 'string' && !Number.isNaN(Date.parse(raw.debtResetAt)) ? raw.debtResetAt : null,
   };
 }
@@ -112,16 +126,21 @@ export function pendingCheckin(state, now) {
   return open.reduce((a, b) => (new Date(b.wake) > new Date(a.wake) ? b : a));
 }
 
-export function recordCheckin(state, planId, { rating, latencyMin, tags = [] }, now) {
+export function recordCheckin(state, planId, { rating, latencyMin, tags = [], inBed = null, outOfBed = null, wakeCount = 0, wakeMin = 0 }, now) {
   const plan = state.plans.find((p) => p.id === planId);
   if (!plan) return state;
+  const bed = inBed ? new Date(inBed) : new Date(plan.bedtime);
   const entry = {
     planId,
-    onset: addMinutes(new Date(plan.bedtime), latencyMin).toISOString(),
+    onset: addMinutes(bed, latencyMin).toISOString(),
     wake: plan.wake,
     rating,
     latencyMin,
     tags: [...tags],
+    inBed: bed.toISOString(),
+    outOfBed: (outOfBed ? new Date(outOfBed) : new Date(plan.wake)).toISOString(),
+    wakeCount,
+    wakeMin,
   };
   const entries = [...state.entries, entry];
   const settings = {
@@ -135,4 +154,8 @@ export function recordCheckin(state, planId, { rating, latencyMin, tags = [] }, 
     entries,
     plans: state.plans.map((p) => (p.id === planId ? { ...p, rated: true, ratedAt: now.toISOString() } : p)),
   };
+}
+
+export function addNight(state, night) {
+  return { ...state, nights: [...state.nights, night].slice(-30) };
 }
